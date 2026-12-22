@@ -228,53 +228,53 @@ class CampusMap:
     FLOORS = {
         0: (
             "################################",
-            "#b..2..#....k#...l#.....#.....l#",
-            "#......#.a...#....#.....#......#",
-            "#..c...#.....#....#.....#.t....#",
-            "#......#.....#....#....v#......#",
-            "###..#####..##....##..#####..###",
-            "#..............................#",
-            "#...............p......G.......#",
-            "#l.............................#",
-            "###..#####..##....##..#####..###",
-            "#......#f....#....#.....#...U..#",
+            "#.k.2..#....g#....#.....#......#",
+            "#............#....#.....#......#",
+            "#......#..####....#..k.........#",
             "#......#.....#....#.....#......#",
-            "#.H....#...t.#....#.....#......#",
-            "#.....d#.....#.S..#k....#p.....#",
+            "###.#####.#####.######.####.####",
+            "#l...####........#####.......###",
+            "#.........#............G.......#",
+            "#...........####.......####....#",
+            "#####.#####.####.###.########.##",
+            "#......#.....#...l#.....#...U..#",
+            "#......#.....#....####..#......#",
+            "#.H....#.....#..........#......#",
+            "#......#.....#.S..#.....#..g...#",
             "################################",
         ),
         1: (
             "################################",
-            "#b.....#....k#...l#.....#.....l#",
-            "#.....0#.a...#.U..#.....#......#",
-            "#..c...#.....#....#.....#.t....#",
-            "#......#.....#....#....v#......#",
-            "####..####..##....###..####..###",
-            "#..............................#",
-            "#...............p..............#",
-            "#l.............................#",
-            "####..####..##....###..####..###",
-            "#......#f....#....#.....#...D..#",
-            "#H.....#.....#....#..G..#......#",
-            "#......#...t.#.S..#.....#......#",
-            "#.....d#.....#.X..#k....#p.....#",
+            "#d.....#.b...#....#.....#......#",
+            "#.....0#.....#.U..#..c..#......#",
+            "####...#.....#..........#......#",
+            "#......#.....#....#.....#....p.#",
+            "####.######.###..###.#######.###",
+            "#...........###........####...l#",
+            "#.....#.................#......#",
+            "#l..#####........####..........#",
+            "##.#######.####..#####.###.#####",
+            "#......#.....#....#.....#...D..#",
+            "#H.....#.....#....#..G..###....#",
+            "#............#.S..#............#",
+            "#......#....t#.X..#.....#......#",
             "################################",
         ),
         2: (
             "################################",
-            "#b.....#....k#...l#.....#.....l#",
-            "#......#.a...#.D..#.....#......#",
-            "#..c...#.....#....#.....#.t....#",
-            "#......#.....#....#....v#......#",
-            "#####..###..##....####..###..###",
-            "#..............................#",
-            "#...............p..............#",
-            "#l.............................#",
-            "#####..###..##....####..###..###",
-            "#.1....#f....#....#....H#......#",
-            "#......#.....#....#.....#......#",
-            "#......#...t.#....#.....#...G..#",
-            "#.....d#.....#.S..#k....#p.....#",
+            "#.....b#.....#....#.....#v.....#",
+            "#......#.....#.D..####..#......#",
+            "#............#....#.....#......#",
+            "#......#....b#..........#......#",
+            "#####.###.######.####.#######.##",
+            "#####...l....###.......#####...#",
+            "#..........#.............#.....#",
+            "#.....#####.......##..........l#",
+            "###.########.#.#####.######.####",
+            "#.1....#.....#....#....H#......#",
+            "#......#..........#............#",
+            "#...####.....#....#.....#...Gk.#",
+            "#......#.....#.S..#.....#......#",
             "################################",
         ),
     }
@@ -293,9 +293,9 @@ class CampusMap:
         self.tiles = [pg.transform.scale(
             sheet.subsurface((i % 8 * 20, i // 8 * 20, 20, 20)), (TILE, TILE))
             for i in range(32)]
-        self.beam = self._glow(171, (152, 190, 238))
+        self.beam = self._glow(144, (153, 190, 228))
         self.dim = self._glow(78, (34, 53, 77))
-        self.view = pg.Surface((640, 300))
+        self.view = pg.Surface((512, 240))
         self.shadow = pg.Surface((TILE, TILE), pg.SRCALPHA)
         self.shadow.fill((7, 4, 10, 100))
         self.mask = pg.Surface(SIZE)
@@ -365,6 +365,7 @@ class CampusMap:
             if ch != "#":
                 number = self.OBJECTS[ch] if ch in self.OBJECTS else self.FURNITURE[ch]
                 self.base.blit(self.tiles[number], rect)
+        self._age_floor(layout)
         self.unsteady = lamps
         # 電源の切れた館。ランプは普段消灯している。
         self.base.blit(pg.transform.grayscale(self.base), (0, 0))
@@ -373,6 +374,32 @@ class CampusMap:
         self.flicker_until = 0
         self.next_flicker = pg.time.get_ticks() + self.rng.randint(1300, 3200)
         self.bad_lamp = 0
+
+    def _age_floor(self, layout: tuple[str, ...]) -> None:
+        """床の傷、壁際の影、敷居を入階時に一度だけ描く。"""
+        rng = random.Random(810 + self.floor)
+        wear = pg.Surface(SIZE, pg.SRCALPHA)
+        for y, row in enumerate(layout):
+            for x, ch in enumerate(row):
+                if ch not in ".SG":
+                    continue
+                rect = cell(x, y)
+                if layout[y - 1][x] == "#":
+                    for dy in range(10):
+                        pg.draw.line(wear, (0, 0, 0, 155 - dy * 15),
+                                     (rect.left, rect.top + dy), (rect.right - 1, rect.top + dy))
+                if row[x - 1] == "#":
+                    wear.fill((0, 0, 0, 80), (rect.left, rect.top, 5, TILE))
+                if y in (5, 9):
+                    wear.fill((8, 10, 13, 175), (rect.left, rect.centery - 3, TILE, 6))
+                    wear.fill((176, 185, 190, 92), (rect.left, rect.centery, TILE, 1))
+                elif rng.random() < .21:
+                    u, v = rect.center
+                    for _ in range(4):
+                        end = (u + rng.randint(-6, 6), v + rng.randint(2, 5))
+                        pg.draw.line(wear, (0, 0, 0, 145), (u, v), end, 2)
+                        u, v = end
+        self.base.blit(wear, (0, 0))
 
     def _wall(self, x: int, y: int) -> int:
         """地階は配管と石壁、上階は木壁・障子・窓・額縁を組み合わせる。"""
@@ -400,6 +427,7 @@ class CampusMap:
         self.last_cell = (x, y)
         self.sight.fill("black")
         layout = self.FLOORS[self.floor]
+        room = self._room(x, y)[0]
         for j in range(max(0, y - 5), min(15, y + 6)):
             for i in range(max(0, x - 5), min(32, x + 6)):
                 steps = 4 * max(abs(i - x), abs(j - y))
@@ -409,7 +437,12 @@ class CampusMap:
                     if (u, v) != (i, j) and layout[v][u] == "#":
                         break
                 else:
-                    self.sight.fill("white", cell(i, j))
+                    # 敷居に立てば次の部屋が見え、離れると闇に戻る。
+                    light = 255
+                    if layout[j][i] != "#" and self._room(i, j)[0] != room:
+                        distance = max(abs(i - x), abs(j - y))
+                        light = {1: 240, 2: 115, 3: 38}.get(distance, 0)
+                    self.sight.fill((light,) * 3, cell(i, j))
 
     def draw_field(self, screen: pg.Surface, world: MapData,
                    pos: pg.Vector2, layer: str) -> None:
@@ -432,17 +465,24 @@ class CampusMap:
         if self.unsteady and now < self.flicker_until:
             self._light(self.mask, self.dim, self.unsteady[self.bad_lamp])
         self._light(self.mask, self.beam, center)
+        if self.hidden:
+            # ルーバーの隙間だけが明るく残る。操作表示は後から描く。
+            self.mask.fill((67, 76, 89), special_flags=pg.BLEND_RGB_MULT)
+            for dy in (-30, 0, 30):
+                slit = pg.Rect(center[0] - 100, center[1] + dy - 6, 200, 12)
+                self.mask.fill((52, 62, 72), slit, special_flags=pg.BLEND_RGB_ADD)
         self.mask.blit(self.sight, (0, 0), special_flags=pg.BLEND_RGB_MULT)
         screen.blit(self.mask, (0, 60), (0, 60, 1280, 600), special_flags=pg.BLEND_RGB_MULT)
         focus = near_target(pos, world)
         for key, rect in world.points.items():
-            if key == focus or (pos.distance_to(rect.center) < 112 and self.sight.get_at(rect.center).r):
+            if key == focus or (not self.hidden and pos.distance_to(rect.center) < 94
+                                    and self.sight.get_at(rect.center).r >= 180):
                 if key == focus:
-                    pg.draw.rect(screen, GOLD, rect.inflate(4, 4), 2, 4)
+                    pg.draw.rect(screen, "#bfd4e2", rect.inflate(4, 4), 2, 4)
                 badge = {"U": "UP", "D": "DN", "0": "1", "1": "2", "2": "3"}.get(key, key)
                 screen.fill("#191720", (rect.x+7, rect.y-6, 26, 17))
                 label(screen, badge, (rect.x + (10 if len(badge) > 1 else 16), rect.y-4),
-                      GOLD if key == focus or key in "012" else MINT, 18)
+                      "#c6dbe5" if key == focus else "#8599ad", 18)
         # 敵と主人公も含めて切り出す。判定は元の座標系のまま。
         camera = self.view.get_rect(center=center)
         self.view.fill("black")
