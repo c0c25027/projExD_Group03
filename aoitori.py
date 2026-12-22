@@ -290,14 +290,10 @@ class CampusMap:
 
     def __init__(self) -> None:
         sheet = pg.image.load("fig/A_map/manor.png").convert_alpha()
-        self.tiles = [pg.transform.scale(
-            sheet.subsurface((i % 8 * 20, i // 8 * 20, 20, 20)), (TILE, TILE))
-            for i in range(32)]
-        self.beam = self._glow(144, (153, 190, 228))
+        self.closed_locker = pg.transform.scale(
+            sheet.subsurface((40, 60, 20, 20)), (TILE, TILE))
+        self.beam = self._glow(210, (125, 143, 162))
         self.dim = self._glow(78, (34, 53, 77))
-        self.view = pg.Surface((512, 240))
-        self.shadow = pg.Surface((TILE, TILE), pg.SRCALPHA)
-        self.shadow.fill((7, 4, 10, 100))
         self.mask = pg.Surface(SIZE)
         self.rng = random.Random()
         self.floor = 1
@@ -313,14 +309,20 @@ class CampusMap:
             pg.draw.circle(glow, shade, (64, 64), max(1, distance))
         return pg.transform.smoothscale(glow, (radius * 2, radius * 2))
 
-    def _room(self, x: int, y: int) -> tuple[str, int]:
-        """タイル座標に対応する部屋名と環境光を返す。"""
-        if 6 <= y <= 8:
-            return "CORRIDOR", 8
-        if 13 <= x <= 18:
-            return ("ENTRANCE" if self.floor == 1 and y > 8 else "LANDING"), 12
-        col = sum(x > edge for edge in (7, 18, 24))
-        return self.ROOMS[self.floor][col + 4 * (y > 8)], (5, 11, 6, 8)[col]
+    EDGES = (0, 7, 13, 18, 24, 31)
+
+    def _zone(self, x: int, y: int) -> int:
+        """北側0～4、南側5～9、廊下10。共通座標は変えない。"""
+        if 5 <= y <= 9:
+            return 10
+        return sum(x >= edge for edge in self.EDGES[1:-1]) + 5 * (y > 9)
+
+    def _room(self, zone: int) -> str:
+        if zone == 10:
+            return "CORRIDOR"
+        if zone in (2, 7):
+            return "ENTRANCE" if self.floor == 1 and zone == 7 else "LANDING"
+        return self.ROOMS[self.floor][zone - (zone > 2) - (zone > 7)]
 
     def build_map(self, floor: int = 1) -> MapData:
         """描画と衝突に同じ配置を使用し、Bには従来の記号だけを渡す。"""
@@ -331,49 +333,42 @@ class CampusMap:
         symbols["r"] = "."
         table = str.maketrans(symbols)
         world = base_map(tuple(row.translate(table) for row in layout))
-        self._prepare(layout)
+        self.zone = -1
+        self.base = pg.Surface(SIZE)
+        self.base.fill("black")
         return world
 
-    def _prepare(self, layout: tuple[str, ...]) -> None:
-        """階に入った時だけ床・家具・固定照明を合成する。"""
-        self.base = pg.Surface(SIZE)
-        self.ambient = pg.Surface(SIZE)
-        self.base.fill("#0d171e")
-        self.ambient.fill("white")
-        props = []
-        lamps = []
-        for y, row in enumerate(layout):
-            for x, ch in enumerate(row):
-                rect = cell(x, y)
-                room, level = self._room(x, y)
-                self.ambient.fill((level, level+4, level+14), rect)
-                tile = 2 if self.floor == 0 or room == "LAB" else (x + y) % 2
-                if room in ("ARCHIVE", "TEA ROOM"):
-                    tile = 3
-                if ch == "r" or (ch == "S" and self.floor == 1):
-                    tile = 6
-                if ch == "#":
-                    tile = self._wall(x, y)
-                self.base.blit(self.tiles[tile], rect)
-                if ch == "l":
-                    lamps.append(rect.center)
-                if ch in self.FURNITURE or ch in self.OBJECTS or ch == "#":
-                    props.append((ch, rect))
-        for ch, rect in props:
-            self.base.blit(self.shadow, rect.move(4, 6))
-        for ch, rect in props:
-            if ch != "#":
-                number = self.OBJECTS[ch] if ch in self.OBJECTS else self.FURNITURE[ch]
-                self.base.blit(self.tiles[number], rect)
+    def _enter(self, zone: int) -> None:
+        """境界を越えた時だけ現在の部屋か廊下のPNGを読み込む。"""
+        folder = ("B1", "1F", "2F")[self.floor]
+        if zone == 10:
+            name = "corridor"
+            self.area = pg.Rect(0, 60 + 5 * TILE, 32 * TILE, 5 * TILE)
+        else:
+            name = f"room_{zone}"
+            left, right = self.EDGES[zone % 5:zone % 5 + 2]
+            top = 0 if zone < 5 else 9
+            self.area = pg.Rect(left * TILE, 60 + top * TILE,
+                                (right - left + 1) * TILE, 6 * TILE)
+        source = pg.image.load(f"fig/A_map/{folder}/{name}.png").convert()
+        self.base.fill("black")
+        self.base.blit(pg.transform.scale(source, self.area.size), self.area)
+        layout = self.FLOORS[self.floor]
+        self.base.set_clip(self.area)
         self._age_floor(layout)
-        self.unsteady = lamps
-        # 電源の切れた館。ランプは普段消灯している。
-        self.base.blit(pg.transform.grayscale(self.base), (0, 0))
-        self.sight = pg.Surface(SIZE)
-        self.last_cell = None
+        self.base.set_clip(None)
+        self.unsteady = [cell(x, y).center for y, row in enumerate(layout)
+                         for x, ch in enumerate(row) if ch == "l" and self._zone(x, y) == zone]
+        self.zone = zone
+        self.entered = pg.time.get_ticks()
+        self.next_flicker = self.entered + self.rng.randint(1700, 4700)
         self.flicker_until = 0
-        self.next_flicker = pg.time.get_ticks() + self.rng.randint(1300, 3200)
-        self.bad_lamp = 0
+        # 廊下は等倍。部屋は以前の2.5倍から1.75倍へ引く。
+        self.frame = pg.Surface(self.area.size)
+        self.target = self.area.copy()
+        if zone != 10:
+            self.target.size = (self.area.width * 7 // 4, self.area.height * 7 // 4)
+        self.target.center = (640, 360)
 
     def _age_floor(self, layout: tuple[str, ...]) -> None:
         """床の傷、壁際の影、敷居を入階時に一度だけ描く。"""
@@ -401,56 +396,20 @@ class CampusMap:
                         u, v = end
         self.base.blit(wear, (0, 0))
 
-    def _wall(self, x: int, y: int) -> int:
-        """地階は配管と石壁、上階は木壁・障子・窓・額縁を組み合わせる。"""
-        if self.floor == 0:
-            return 31 if x % 7 == 1 else 5
-        if y == 0 and x in (3, 7, 14, 17, 24, 28):
-            return 27
-        if y in (7, 8) and 0 < x < 10:
-            return 7
-        if y == 0 and x in (10, 20):
-            return 28
-        if (x, y) in ((5, 14), (26, 14)):
-            return 30
-        return 4
-
     @staticmethod
     def _light(target: pg.Surface, glow: pg.Surface, center: tuple[int, int]) -> None:
         target.blit(glow, glow.get_rect(center=center), special_flags=pg.BLEND_RGB_ADD)
-
-    def _visibility(self, center: tuple[int, int]) -> None:
-        """近傍の各マスへ視線を伸ばす。壁の手前までを表示する。"""
-        x, y = center[0] // TILE, (center[1] - 60) // TILE
-        if self.last_cell == (x, y):
-            return
-        self.last_cell = (x, y)
-        self.sight.fill("black")
-        layout = self.FLOORS[self.floor]
-        room = self._room(x, y)[0]
-        for j in range(max(0, y - 5), min(15, y + 6)):
-            for i in range(max(0, x - 5), min(32, x + 6)):
-                steps = 4 * max(abs(i - x), abs(j - y))
-                for k in range(1, steps):
-                    u = round(x + (i - x) * k / steps)
-                    v = round(y + (j - y) * k / steps)
-                    if (u, v) != (i, j) and layout[v][u] == "#":
-                        break
-                else:
-                    # 敷居に立てば次の部屋が見え、離れると闇に戻る。
-                    light = 255
-                    if layout[j][i] != "#" and self._room(i, j)[0] != room:
-                        distance = max(abs(i - x), abs(j - y))
-                        light = {1: 240, 2: 115, 3: 38}.get(distance, 0)
-                    self.sight.fill((light,) * 3, cell(i, j))
 
     def draw_field(self, screen: pg.Surface, world: MapData,
                    pos: pg.Vector2, layer: str) -> None:
         """人物の背後に地形、手前に光と操作対象を描く。HUDは暗くしない。"""
         if layer == "floor":
-            screen.blit(self.base, (0, 60), (0, 60, 1280, 600))
+            zone = self._zone(int(pos.x // TILE), int((pos.y - 60) // TILE))
+            if zone != self.zone:
+                self._enter(zone)
+            screen.blit(self.base, self.area, self.area)
             if self.hidden:
-                screen.blit(self.tiles[26], world.points["H"])
+                screen.blit(self.closed_locker, world.points["H"])
             return
         if layer != "shade":
             return
@@ -460,8 +419,9 @@ class CampusMap:
             self.flicker_until = now + self.rng.randint(110, 320)
             self.next_flicker = now + self.rng.randint(1700, 4700)
         center = body(pos).center
-        self._visibility(center)
-        self.mask.blit(self.ambient, (0, 0))
+        # 暗順応した目に部屋全体の輪郭と出入口が見える程度に残す。
+        level = (58, 79, 68)[self.floor] + (self.zone % 3) * 5
+        self.mask.fill((level, level + 7, level + 16), self.area)
         if self.unsteady and now < self.flicker_until:
             self._light(self.mask, self.dim, self.unsteady[self.bad_lamp])
         self._light(self.mask, self.beam, center)
@@ -471,25 +431,25 @@ class CampusMap:
             for dy in (-30, 0, 30):
                 slit = pg.Rect(center[0] - 100, center[1] + dy - 6, 200, 12)
                 self.mask.fill((52, 62, 72), slit, special_flags=pg.BLEND_RGB_ADD)
-        self.mask.blit(self.sight, (0, 0), special_flags=pg.BLEND_RGB_MULT)
-        screen.blit(self.mask, (0, 60), (0, 60, 1280, 600), special_flags=pg.BLEND_RGB_MULT)
+        screen.blit(self.mask, self.area, self.area, special_flags=pg.BLEND_RGB_MULT)
         focus = near_target(pos, world)
         for key, rect in world.points.items():
-            if key == focus or (not self.hidden and pos.distance_to(rect.center) < 94
-                                    and self.sight.get_at(rect.center).r >= 180):
+            if not self.area.collidepoint(rect.center):
+                continue
+            if key == focus or (not self.hidden and pos.distance_to(rect.center) < 94):
                 if key == focus:
                     pg.draw.rect(screen, "#bfd4e2", rect.inflate(4, 4), 2, 4)
                 badge = {"U": "UP", "D": "DN", "0": "1", "1": "2", "2": "3"}.get(key, key)
                 screen.fill("#191720", (rect.x+7, rect.y-6, 26, 17))
                 label(screen, badge, (rect.x + (10 if len(badge) > 1 else 16), rect.y-4),
                       "#c6dbe5" if key == focus else "#8599ad", 18)
-        # 敵と主人公も含めて切り出す。判定は元の座標系のまま。
-        camera = self.view.get_rect(center=center)
-        self.view.fill("black")
-        area = camera.clip(pg.Rect(0, 60, 1280, 600))
-        self.view.blit(screen, (area.x - camera.x, area.y - camera.y), area)
-        screen.blit(pg.transform.scale(self.view, (1280, 600)), (0, 60))
-        room, _ = self._room(int(pos.x // TILE), int((pos.y-60) // TILE))
+        # 共通座標で描かれた主人公と敵を部屋単位でまとめて表示。
+        self.frame.blit(screen, (0, 0), self.area)
+        screen.fill("#030509", (0, 60, 1280, 600))
+        picture = pg.transform.scale(self.frame, self.target.size)
+        picture.set_alpha(min(255, 80 + (now - self.entered) * 2))
+        screen.blit(picture, self.target)
+        room = self._room(self.zone)
         label(screen, "HIDDEN" if self.hidden else room, (1070, 682), MINT, 24)
 
     def toggle_hide(self, key: str, pressed: bool, hidden: bool) -> bool:
