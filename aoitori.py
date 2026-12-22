@@ -163,6 +163,7 @@ def draw_base(screen: pg.Surface, world: MapData) -> None:
         label(screen, title, (x, 109), "#a0afb4", 21)
 
 
+# 担当A　橘田（マップ・視界）
 # ===== A : CampusMap ==========================================
 class CampusMap:
     """仮実装。マップ、暗幕、隠れる処理はこの中だけで変更する。"""
@@ -182,6 +183,7 @@ class CampusMap:
         return not hidden if key == "H" and pressed else hidden
 
 
+# 担当B　竹内（こうかとんの移動・追跡）
 # ===== B : KokatonAI ==========================================
 class KokatonAI:
     """仮実装。敵は出現せず、初期位置のみ保持する。"""
@@ -205,6 +207,7 @@ class KokatonAI:
         return False
 
 
+# 担当C　小林（一人称視点の謎解き）
 # ===== C : Investigation ======================================
 class Investigation:
     """仮実装。小物の代わりに確認ボタンで桁IDを返す。"""
@@ -229,6 +232,7 @@ class Investigation:
         label(screen, "Esc   /   Back", (466, 445))
 
 
+# 担当D　徳田（暗証番号・解錠）
 # ===== D : ExitLock ===========================================
 class ExitLock:
     """仮実装。正解を047に固定し、入力経路のみ確認する。"""
@@ -265,6 +269,7 @@ class ExitLock:
         return typed, typed == code
 
 
+# 担当E　鈴木（ストーリー・ムービー）
 # ===== E : Story ==============================================
 class Story:
     """仮実装。結果表示と再試行のみ。本編から開始する。"""
