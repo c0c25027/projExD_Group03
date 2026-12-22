@@ -1,0 +1,8 @@
+reference_docs/
+*.pdf
+.venv/
+__pycache__/
+*.py[cod]
+.env
+*.zip
+*.docx
