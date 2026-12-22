@@ -12,23 +12,6 @@ os.chdir(os.path.dirname(os.path.abspath(__file__)))
 SIZE = (1280, 720)
 TILE = 40
 SPEED = 180
-BOARD = (
-    "################################",
-    "#.........#..........#.........#",
-    "#...0.....#.....1....#....2....#",
-    "#.........#..........#.........#",
-    "#.==..==..#.==...==..#.==...==.#",
-    "#.........#..........#.........#",
-    "#.==..==..#.==...==..#.==...==.#",
-    "#.........#..........#.........#",
-    "####..#########..#########..####",
-    "#..............................#",
-    "#..............................#",
-    "#.S..........................X.#",
-    "#........H............G........#",
-    "#..............................#",
-    "################################",
-)
 WHITE = "#e2e8e6"
 MINT = "#96e7d2"
 GOLD = "#edc68c"
@@ -49,13 +32,13 @@ class MapData:
     enemy_spawn: tuple[int, int]
 
 
-def base_map(rows: tuple[str, ...] = BOARD) -> MapData:
+def base_map(rows: tuple[str, ...]) -> MapData:
     """0～2は調査点。Hは隠れ場所、Xは出口、Gは敵の初期位置。"""
     cells = [(symbol, cell(x, y)) for y, row in enumerate(rows)
              for x, symbol in enumerate(row)]
-    marks = {s: r for s, r in cells if s in "012HXSG"}
-    walls = tuple(r for s, r in cells if s in "#=012HX")
-    return MapData(rows, walls, {k: marks[k] for k in "012HX"},
+    marks = {s: r for s, r in cells if s in "012HXLSG"}
+    walls = tuple(r for s, r in cells if s in "#=012HXL")
+    return MapData(rows, walls, {k: marks[k] for k in "012HXL" if k in marks},
                    marks["S"].center, marks["G"].center)
 
 
@@ -127,7 +110,7 @@ def near_target(pos: pg.Vector2, world: MapData) -> str:
     for key, rect in world.points.items():
         dx, dy = pos - rect.center
         if zone.colliderect(rect) and min(abs(dx), abs(dy)) < 20:
-            options.append((dx * dx + dy * dy, "HX012".index(key), key))
+            options.append((dx * dx + dy * dy, "HLX012".index(key), key))
     return min(options)[2] if options else ""
 
 
@@ -142,25 +125,32 @@ def label(screen: pg.Surface, text: str, xy: tuple[int, int],
 FONTS: dict[int, pg.font.Font] = {}
 
 
-def draw_base(screen: pg.Surface, world: MapData) -> None:
-    """共通のテスト用フロア。Aが差し替えられる。"""
-    for y, row in enumerate(world.rows):
-        for x, ch in enumerate(row):
-            r = cell(x, y)
-            screen.fill("#19252f" if y < 8 else "#202e38", r)
-            if ch == "#":
-                screen.fill("#394b56", r)
-                screen.fill("#50636c", (r.x, r.y, 40, 3))
-            elif ch == "=":
-                pg.draw.rect(screen, "#776454", r.inflate(-2, -9), border_radius=3)
-                screen.fill("#a68a6c", (r.x+2, r.y+5, 36, 3))
-            elif ch in "012HX":
-                col = GOLD if ch in "012" else MINT
-                pg.draw.rect(screen, col, r.inflate(-4, -4), 2, 6)
-                label(screen, {"0":"1", "1":"2", "2":"3"}.get(ch, ch),
-                      (r.x+13, r.y+10), col, 28)
-    for x, title in [(70, "01   LECTURE"), (504, "02   LIBRARY"), (941, "03   LAB")]:
-        label(screen, title, (x, 109), "#a0afb4", 21)
+class PlayerSprite:
+    """共通の主人公。方向と実際に進んだ距離で歩行コマを選ぶ。"""
+
+    def __init__(self) -> None:
+        sheet = pg.image.load("fig/common/player.png").convert_alpha()
+        self.sheet = pg.transform.scale(sheet, (96, 192))
+        self.row = 0
+        self.distance = 0.0
+
+    def step(self, movement: pg.Vector2) -> None:
+        """壁に向かってキーを押し続けても足踏みしない。"""
+        if not movement.length_squared():
+            self.distance = 0
+            return
+        if abs(movement.x) > abs(movement.y):
+            self.row = 1 if movement.x < 0 else 2
+        else:
+            self.row = 3 if movement.y < 0 else 0
+        self.distance += movement.length()
+
+    def draw(self, screen: pg.Surface, pos: pg.Vector2) -> None:
+        """足元を衝突矩形の下端に合わせる。"""
+        x, y = body(pos).center
+        frame = (0, 1, 0, 2)[int(self.distance / 12) % 4]
+        pg.draw.ellipse(screen, "#10161a", (x-14, y+5, 28, 10))
+        screen.blit(self.sheet, (x-16, y-36), (32*frame, 48*self.row, 32, 48))
 
 
 # 担当A　橘田（マップ・視界）
@@ -168,35 +158,89 @@ def draw_base(screen: pg.Surface, world: MapData) -> None:
 class CampusMap:
     """図書館棟前から4階へ。階段部分を入口の2マスに縮約する。"""
 
-    ROWS = (
-        "################################",
-        "#.........#..........#.........#",
-        "#..==.==..#....==....#..==.==..#",
-        "#.........#..==..==..#.........#",
-        "#..==.==...........=....==.2=..#",
-        "#...........=..................#",
-        "#..==.==..#..==..==..#..==.==..#",
-        "#.........#....1=....#.........#",
-        "###..######..........#####..####",
-        "#..H.................==0=......#",
-        "#......G....................X..#",
-        "##################..############",
-        "#..............................#",
-        "#.S............................#",
-        "################################",
-    )
+    FLOORS = {
+        1: (
+            "################################",
+            "#..............................#",
+            "#.................L............#",
+            "#....==......==......==....==..#",
+            "#..............................#",
+            "#..............................#",
+            "#....==......==......==....==..#",
+            "#..............................#",
+            "#......G.......................#",
+            "#..H.................==.=......#",
+            "#...........................X..#",
+            "##################..############",
+            "#..............................#",
+            "#.S............................#",
+            "################################",
+        ),
+        2: (
+            "################################",
+            "#.........#....................#",
+            "#.........#.......L............#",
+            "#....===..#..===..S..===...===.#",
+            "#.........#....................#",
+            "#....................#########.#",
+            "#....===..#..===.....===...2==.#",
+            "#.........#....................#",
+            "#......G..#....................#",
+            "#..H.................==.=......#",
+            "#..............................#",
+            "#..............................#",
+            "#...===.................===....#",
+            "#..............................#",
+            "################################",
+        ),
+        3: (
+            "################################",
+            "#..............................#",
+            "#.................L............#",
+            "#....1==.....===..S..===...===.#",
+            "#..............................#",
+            "#..#####...#####...#####.......#",
+            "#....===.....===.....===...===.#",
+            "#..............................#",
+            "#......G.......................#",
+            "#..H.................==.=......#",
+            "#..............................#",
+            "#..............................#",
+            "#...===.................===....#",
+            "#..............................#",
+            "################################",
+        ),
+        4: (
+            "################################",
+            "#.........#..........#.........#",
+            "#..==.==..#....==.L..#..==.==..#",
+            "#.........#..==..=S..#.........#",
+            "#..==.==...........=....==..=..#",
+            "#...........=..................#",
+            "#..==.==..#..==..==..#..==.==..#",
+            "#.........#.....=....#.........#",
+            "###..##G###..........#####..####",
+            "#..H.................==0=......#",
+            "#..............................#",
+            "#..............................#",
+            "#...===.................===....#",
+            "#..............................#",
+            "################################",
+        ),
+    }
     ENTRANCE_ROW = 11
 
-    def build_map(self) -> MapData:
+    def build_map(self, floor: int = 1) -> MapData:
         """背景と当たり判定を同じ文字列から作る。"""
-        return base_map(self.ROWS)
+        self.floor = floor
+        return base_map(self.FLOORS[floor])
 
     def draw_field(self, screen: pg.Surface, world: MapData,
                    pos: pg.Vector2, layer: str) -> None:
         """入口を通るまで館内を隠し、明るい窓で進行方向を示す。"""
         if layer != "floor":
             return
-        outside = pos.y >= cell(0, self.ENTRANCE_ROW).bottom
+        outside = self.floor == 1 and pos.y >= cell(0, self.ENTRANCE_ROW).bottom
         for y, row in enumerate(world.rows):
             if outside and y < self.ENTRANCE_ROW:
                 continue
@@ -210,7 +254,7 @@ class CampusMap:
                     screen.fill("#536069", (rect.x, rect.y, TILE, 4))
                 elif symbol == "=":
                     self._furniture(screen, rect, 12 <= x <= 19 or x < 10)
-                elif symbol in "012HX":
+                elif symbol in "012HXL":
                     ink = GOLD if symbol in "012" else MINT
                     pg.draw.rect(screen, "#101820", rect)
                     pg.draw.rect(screen, ink, rect.inflate(-4, -4), 2, 5)
@@ -220,10 +264,28 @@ class CampusMap:
         if outside:
             self._outside(screen)
         else:
-            for x, name in [(56, "STACKS"), (480, "CROSSING CIRCLE"),
-                            (900, "READING ROOM")]:
-                label(screen, name, (x, 73), WHITE, 21)
-            label(screen, "DESK", (845, 411), GOLD, 18)
+            titles = ("LOBBY", "STUDENT AFFAIRS  /  CLOSED", "COMMON LOUNGE", "LIBRARY")
+            label(screen, f"{self.floor}F   /   {titles[self.floor-1]}", (55, 73))
+            label(screen, "LIFT", (719, 109), MINT, 19)
+            if self.floor == 4:
+                label(screen, "STACKS", (156, 109), WHITE, 19)
+                label(screen, "READING", (1000, 109), WHITE, 19)
+                label(screen, "CROSSING CIRCLE", (518, 448), GOLD, 20)
+                label(screen, "RETURN", (845, 471), MINT, 18)
+            if self.floor == 2:
+                for x in range(21, 30):
+                    shutter = cell(x, 5)
+                    screen.fill("#1a212a", shutter)
+                    for dy in range(0, 40, 6):
+                        screen.fill("#535964", (shutter.x, shutter.y+dy, 40, 2))
+                label(screen, "OFFICE CLOSED", (901, 275), GOLD, 21)
+            if self.floor == 3:
+                for x in (5, 13, 21, 27):
+                    for y in (3, 6):
+                        if (x, y) != (5, 3):
+                            pg.draw.circle(screen, "#988873", cell(x, y).center, 18)
+            if self.floor != 1:
+                return
             label(screen, "EXIT", (1150, 511), MINT, 18)
         label(screen, "BUS STOP   /   LAST BUS DEPARTED", (50, 511), WHITE, 19)
         label(screen, "LIBRARY  >", (595, 511), GOLD, 20)
@@ -251,13 +313,16 @@ class CampusMap:
         """閉館後の窓だけに灯りが残る導入。"""
         screen.fill("#0c121a", (0, 60, SIZE[0], 440))
         label(screen, "HACHIOJI   /   AFTER HOURS", (66, 130), "#95a5b2", 22)
-        label(screen, "The library is closed. Why are the lights on?",
+        label(screen, "I missed the last bus. Was that a shadow on 4F?",
               (64, 165), WHITE, 38)
         for x in range(0, SIZE[0], 80):
             lit = x in (720, 800)
             screen.fill("#423d34" if lit else "#17212b", (x, 290, 78, 204))
             screen.fill(GOLD if lit else "#293743", (x + 6, 299, 66, 132))
             screen.fill("#121b23", (x + 37, 299, 4, 132))
+        pg.draw.circle(screen, "#201e24", (755, 371), 15)
+        pg.draw.ellipse(screen, "#201e24", (731, 385, 49, 69))
+        screen.fill("#423d34", (728, 431, 55, 24))
         label(screen, "LIBRARY   /   4F", (695, 452), WHITE, 24)
 
     def toggle_hide(self, key: str, pressed: bool, hidden: bool) -> bool:
@@ -268,25 +333,67 @@ class CampusMap:
 # 担当B　竹内（こうかとんの移動・追跡）
 # ===== B : KokatonAI ==========================================
 class KokatonAI:
-    """仮実装。敵は出現せず、初期位置のみ保持する。"""
+    """Bの接続確認用。曲がり角ごとに最短経路を選ぶ。"""
+
+    def __init__(self) -> None:
+        self.goal = None
+        self.credit = 0.0
+        self.frames = []
+        for i in range(10):
+            path = f"fig/B_enemy/{i}.webp"
+            if os.path.isfile(path):
+                self.frames.append(pg.image.load(path).convert_alpha())
 
     def draw_enemy(self, screen: pg.Surface, enemy: tuple[int, int]) -> None:
-        """敵の位置に画像を描くための差し込み口。"""
-        pass
+        """提供された原画を等倍で使う。未配置時だけ影で代替。"""
+        if self.frames:
+            frame = self.frames[pg.time.get_ticks() // 200 % len(self.frames)]
+            screen.blit(frame, frame.get_rect(midbottom=(enemy[0], enemy[1]+12)))
+        else:
+            x, y = enemy
+            pg.draw.ellipse(screen, "#080913", (x-17, y-36, 34, 48))
+            for dx in (-6, 6):
+                pg.draw.circle(screen, GOLD, (x+dx, y-19), 2)
 
     def can_see(self, world: MapData, enemy: tuple[int, int],
                 pos: pg.Vector2, hidden: bool) -> bool:
-        """視認判定。共通版では常に未発見とする。"""
-        return False
+        """近距離で壁に遮られていない間だけ調査を禁止する。"""
+        return (not hidden and pos.distance_to(enemy) < 135
+                and not any(w.clipline(enemy, body(pos).center) for w in world.walls))
+
+    def next_cell(self, world: MapData, enemy: tuple[int, int],
+                  pos: pg.Vector2) -> tuple[int, int]:
+        """通行可能なタイルを幅優先探索し、最初の一歩を返す。"""
+        start = (enemy[0] // TILE, (enemy[1]-60) // TILE)
+        end = (int(pos.x // TILE), int((pos.y-60) // TILE))
+        queue = deque([(start, None)])
+        seen = {start}
+        while queue:
+            (x, y), first = queue.popleft()
+            if (x, y) == end:
+                return cell(*(first or start)).center
+            for p in ((x-1, y), (x+1, y), (x, y-1), (x, y+1)):
+                if p not in seen and world.rows[p[1]][p[0]] in ".SG":
+                    seen.add(p)
+                    queue.append((p, first or p))
+        return enemy
 
     def step_enemy(self, world: MapData, enemy: tuple[int, int],
                    pos: pg.Vector2, hidden: bool, dt: float) -> tuple[tuple[int, int], bool]:
-        """次の敵座標と追跡フラグを返す。"""
-        return enemy, self.can_see(world, enemy, pos, hidden)
+        """主人公より遅く追い、Hに隠れている間は出現地点へ戻る。"""
+        target = pg.Vector2(world.enemy_spawn) if hidden else pos
+        if self.goal is None or enemy == self.goal:
+            self.goal = self.next_cell(world, enemy, target)
+        self.credit += min(dt, .05) * 78
+        step = int(self.credit)
+        self.credit -= step
+        point = pg.Vector2(enemy).move_towards(self.goal, step)
+        result = (round(point.x), round(point.y))
+        return result, self.can_see(world, result, pos, hidden)
 
     def check_catch(self, enemy: tuple[int, int], player: pg.Rect, hidden: bool) -> bool:
-        """捕獲判定。共通版では捕まらない。"""
-        return False
+        """実際の接触だけを捕獲扱いにする。"""
+        return not hidden and player.inflate(18, 18).collidepoint(enemy)
 
 
 # 担当C　小林（一人称視点の謎解き）
@@ -380,11 +487,29 @@ class Game:
 
     def __init__(self) -> None:
         """共通設定を初期化してゲームを開始する。"""
+        self.player = PlayerSprite()
         self.muted = False
+        self.portrait = pg.transform.smoothscale(
+            pg.image.load("fig/common/portrait.png").convert_alpha(), (180, 270))
+        sheet = pg.image.load("fig/common/night.png").convert()
+        w, h = sheet.get_width() // 2, sheet.get_height() // 2
+        self.stills = [pg.transform.smoothscale(
+            sheet.subsurface((i % 2 * w, i // 2 * h, w, h)), SIZE) for i in range(4)]
+        self.font = None
+        for path in ("/mnt/c/Windows/Fonts/meiryo.ttc", "C:/Windows/Fonts/meiryo.ttc",
+                     "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"):
+            if os.path.isfile(path):
+                self.font = pg.font.Font(path, 22)
+                break
         self.reset_game()
 
     def reset_game(self) -> None:
         """各担当の内部状態も含めて新しいプレイを開始する。"""
+        self.floor = 1
+        self.alert = False
+        self.safe_test = "--self-test" in sys.argv
+        self.player.row = 0
+        self.player.distance = 0
         self.map = CampusMap()
         self.ai = KokatonAI()
         self.search = Investigation()
@@ -395,6 +520,25 @@ class Game:
                                self.lock.make_code(random.Random()))
         self.state.scene = self.story.step_story("field", "start", False, False)
         self.elapsed = 0.0
+
+    def travel(self, floor: int) -> None:
+        """到着地点と敵だけをリセットし、取得済みの数字は保持する。"""
+        self.floor = floor
+        self.world = self.map.build_map(floor)
+        self.ai = KokatonAI()
+        s = self.state
+        s.pos = pg.Vector2(cell(18, 3).center)
+        s.enemy = self.world.enemy_spawn
+        s.hidden = s.chasing = False
+        self.apply_result("arrival")
+
+    def caption(self, screen: pg.Surface, jp: str, en: str) -> None:
+        """WSLではWindows側のフォントも利用する。"""
+        screen.fill("#0d171e", (0, 581, 1280, 79))
+        if self.font:
+            screen.blit(self.font.render(jp, True, WHITE), (36, 600))
+        else:
+            label(screen, en, (36, 607), WHITE, 26)
 
     def apply_result(self, scene: str) -> None:
         """画面が切り替わった時だけ経過時間と効果音を更新する。"""
@@ -412,6 +556,26 @@ class Game:
             return
         if f.action == "mute":
             self.muted = not self.muted
+        if s.scene == "lift":
+            if f.action in ("1", "2", "3", "4"):
+                if int(f.action) == self.floor:
+                    self.apply_result("field")
+                else:
+                    self.travel(int(f.action))
+            elif f.action == "back":
+                self.apply_result("field")
+            return
+        if s.scene == "arrival":
+            if self.elapsed >= 1.25 or f.action == "enter":
+                self.apply_result("warning" if not self.alert else "field")
+            return
+        if s.scene == "warning":
+            if self.elapsed < 2:
+                s.enemy, _ = self.ai.step_enemy(self.world, s.enemy, s.pos, False, f.dt)
+            if f.action == "enter":
+                self.alert = True
+                self.apply_result("field")
+            return
         if s.scene in ("search", "keypad"):
             if f.action == "back":
                 self.apply_result("field")
@@ -431,17 +595,28 @@ class Game:
             self.apply_result(self.story.step_story(s.scene, f.action, False, False))
             return
         if not s.hidden:
+            old = s.pos
             s.pos = move_player(s.pos, f, self.world)
-        s.enemy, s.chasing = self.ai.step_enemy(
-            self.world, s.enemy, s.pos.copy(), s.hidden, f.dt
-        )
-        if self.ai.check_catch(s.enemy, body(s.pos), s.hidden):
-            self.apply_result(self.story.step_story(s.scene, f.action, True, False))
-            return
+            if self.alert and self.floor == 1:
+                s.pos.y = min(s.pos.y, cell(18, 11).top - 12)
+            if f.dt:
+                self.player.step(s.pos - old)
+        if self.alert and not self.safe_test:
+            s.enemy, s.chasing = self.ai.step_enemy(
+                self.world, s.enemy, s.pos.copy(), s.hidden, f.dt
+            )
+            if self.ai.check_catch(s.enemy, body(s.pos), s.hidden):
+                self.apply_result(self.story.step_story(s.scene, f.action, True, False))
+                return
         key = near_target(s.pos, self.world)
         if f.action != "use" or not key:
             return
-        if key == "H":
+        if key == "L" and not s.hidden:
+            if self.alert:
+                self.apply_result("lift")
+            else:
+                self.travel(4)
+        elif key == "H":
             s.hidden = self.map.toggle_hide(key, True, s.hidden)
         elif not s.chasing and not s.hidden:
             s.target = key
@@ -455,22 +630,44 @@ class Game:
         """フィールドまたは専用画面と取得状況を描画する。"""
         screen.fill("#0d171e")
         s = self.state
-        if s.scene not in ("field", "search", "keypad"):
+        if s.scene == "lift":
+            screen.blit(self.stills[self.floor-1], (0, 0))
+            self.caption(screen, "行き先を選択　1 ロビー　2 学務課　3 ラウンジ　4 図書館　Esc 戻る",
+                         "1 Lobby     2 Student Affairs     3 Lounge     4 Library     Esc Back")
+            return
+        if s.scene == "arrival":
+            screen.blit(self.stills[self.floor-1], (0, 0))
+            self.caption(screen, f"{self.floor}階に到着しました。", f"Floor {self.floor}")
+            return
+        if s.scene not in ("field", "warning", "search", "keypad"):
             self.story.draw_story(screen, s.scene, self.elapsed)
             return
-        if s.scene == "field":
+        if s.scene in ("field", "warning"):
             self.map.draw_field(screen, self.world, s.pos.copy(), "floor")
-            self.ai.draw_enemy(screen, s.enemy)
-            x, y = body(s.pos).center
+            if self.floor == 1 and self.alert:
+                screen.fill("#502931", (720, 500, 80, 40))
+                label(screen, "LOCKED", (729, 514), WHITE, 18)
+            if self.alert or s.scene == "warning":
+                self.ai.draw_enemy(screen, s.enemy)
             if not s.hidden:
-                pg.draw.ellipse(screen, "#10161a", (x-14, y+5, 28, 10))
-                pg.draw.rect(screen, MINT, (x-10, y-3, 20, 15), border_radius=5)
-                pg.draw.circle(screen, "#e8c5a1", (x, y-7), 9)
-                pg.draw.rect(screen, "#171e27", (x-10, y-17, 20, 9), border_radius=4)
+                self.player.draw(screen, s.pos)
             self.map.draw_field(screen, self.world, s.pos.copy(), "shade")
+            if s.scene == "warning":
+                self.caption(screen, "こうかとんが追ってくる！ 4・3・2階の数字を集め、1階のXから脱出しよう。Enterで開始",
+                             "Run from Kokaton! Collect clues on 4F, 3F and 2F. Escape via X on 1F.   Enter to start")
+                return
+            if self.floor == 1 and not self.alert and s.pos.y >= 540:
+                screen.blit(self.portrait, (1060, 222))
+                if self.font:
+                    screen.fill("#0c121a", (50, 155, 990, 59))
+                    screen.blit(self.font.render(
+                        "終バスを逃した。閉館後の4階に、今、何かの影が……。エレベーターで向かおう。",
+                        True, WHITE), (63, 163))
             key = near_target(s.pos, self.world)
             hint = "WASD / Arrows   Move       E   Use       R   Restart       Esc   Quit"
-            if key == "H":
+            if key == "L":
+                hint = "E   Select floor" if self.alert else "E   Express lift to 4F"
+            elif key == "H":
                 hint = "E   Leave hiding spot" if s.hidden else "E   Hide   /   Test"
             elif key:
                 hint = "E   Exit keypad" if key == "X" else f"E   Inspect clue {int(key) + 1}"
@@ -482,7 +679,7 @@ class Game:
         else:
             self.lock.draw_keypad(screen, s.typed, len(s.found) == 3)
         label(screen, "AOITORI    /    GROUP 03", (40, 22), WHITE, 25)
-        label(screen, "1 - 3   Clues       H   Hide       X   Exit", (460, 22), "#a3b4b9", 23)
+        label(screen, f"{self.floor}F     L  Lift     1-3  Clues     H  Hide     X  Exit", (460, 22), "#a3b4b9", 23)
         if s.scene != "search":
             self.lock.draw_code(screen, s.code, frozenset(s.found))
 
@@ -498,7 +695,7 @@ def read_input(dt: float, scene: str) -> list[FrameInput] | None:
         if event.type == pg.QUIT:
             return None
         if event.type == pg.KEYDOWN:
-            if event.key == pg.K_ESCAPE and scene not in ("search", "keypad"):
+            if event.key == pg.K_ESCAPE and scene not in ("search", "keypad", "lift"):
                 return None
             action = actions.get(event.key, getattr(event, "unicode", ""))
             commands.append(FrameInput(0, pg.Vector2(), action))
@@ -611,7 +808,7 @@ def main() -> None:
 
 
 def self_test(screen: pg.Surface) -> None:
-    """仮マップを実際の移動処理で歩き、取得・入力・再開まで検証する。"""
+    """4階層を実際の移動処理で歩き、取得・入力・再開まで検証する。"""
     g = Game()
     s = g.state
 
@@ -660,13 +857,28 @@ def self_test(screen: pg.Surface) -> None:
     assert s.hidden
     send("use")
     assert not s.hidden
-    for key in "2001":
+    walk("L")
+    send("use")
+    assert g.floor == 4 and s.scene == "arrival"
+    send("enter")
+    assert s.scene == "warning"
+    send("enter")
+    for key in "0012":
+        if key not in g.world.points:
+            walk("L")
+            send("use")
+            send(str(4-int(key)))
+            send("enter")
         walk(key)
         send("use")
         assert s.scene == "search"
         send("enter")
         assert int(key) in s.found
     assert len(s.found) == 3
+    walk("L")
+    send("use")
+    send("1")
+    send("enter")
     walk("X")
     send("use")
     for key in "074":
