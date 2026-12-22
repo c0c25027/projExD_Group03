@@ -125,6 +125,16 @@ def label(screen: pg.Surface, text: str, xy: tuple[int, int],
 FONTS: dict[int, pg.font.Font] = {}
 
 
+INTRO = (
+    ("lastbus", "あっ……待って！　……行っちゃった。今の、終バスだよな。", "Wait! ...That was the last bus.", 3.6),
+    ("campusnight", "……どうしよう。もうバスもないし、今から行けるところもない。", "What now? No more buses. Nowhere to go.", 4.4),
+    ("campusnight", "……仕方ない。駅まで歩いて帰るか。", "Guess I'll walk to the station.", 3.2),
+    ("forest", "裏山を抜ければ、少しは近道になるはずだ。", "Through the woods should be quicker.", 3.2),
+    ("outside", "こんな所に館なんてあったっけ。……2階に灯りがついてる。", "A house out here? There's a light upstairs.", 3.6),
+    ("hall", "……開かない。事務室に鍵があるかも。2階にも行ってみよう。", "Locked in. Search the office, then go upstairs.", 4.0),
+)
+
+
 ART = {
     "drawer": ("drawer0", "drawer1", "drawer2", "drawer3"),
     "fusuma": ("fusuma0", "fusuma1", "fusuma2", "fusuma3"),
@@ -138,8 +148,8 @@ BACKGROUNDS: dict[str, pg.Surface] = {}
 
 def background(name: str) -> pg.Surface:
     """4分割画像から指定場面を一度だけ展開する。返り値は描画専用。"""
-    if name == "bus" and name not in BACKGROUNDS:
-        empty = pg.image.load("fig/common/bus.png").convert()
+    if name in ("lastbus", "campusnight", "bus") and name not in BACKGROUNDS:
+        empty = pg.image.load(f"fig/common/{name}.png").convert()
         BACKGROUNDS[name] = pg.transform.smoothscale(empty, SIZE)
     if name not in BACKGROUNDS:
         sheet = next(k for k, names in ART.items() if name in names)
@@ -592,8 +602,8 @@ class Game:
             self.muted = not self.muted
             if self.wind:
                 self.wind.set_volume(0 if self.muted else .28)
-        if self.intro < 4:
-            if f.action == "enter" or self.elapsed >= 4:
+        if self.intro < len(INTRO):
+            if f.action == "enter" or self.elapsed >= INTRO[self.intro][3]:
                 self.intro += 1
                 self.elapsed = 0
             return
@@ -659,16 +669,13 @@ class Game:
         """フィールドまたは専用画面と取得状況を描画する。"""
         screen.fill("#0d171e")
         s = self.state
-        if self.intro < 4:
-            shots = (
-                ("bus", "……もう一台もいない。終バス、行っちゃったのか。", "I missed the last bus."),
-                ("forest", "大学の裏山を抜ければ、駅に出られるはずだ。", "A shortcut through the woods..."),
-                ("outside", "こんな所に館が？ 2階に灯りがついている。", "A light in the upstairs window?"),
-                ("hall", "扉が開かない。事務室を調べて、2階へ行こう。", "Locked in. Search the office, then go upstairs."),
-            )
-            name, jp, en = shots[self.intro]
+        if self.intro < len(INTRO):
+            name, jp, en, _ = INTRO[self.intro]
             screen.blit(background(name), (0, 0))
-            screen.blit(self.portrait, (1040, 311))
+            if self.intro == 1 and self.elapsed < .85:
+                return
+            if self.intro in (1, 2):
+                screen.blit(self.portrait, (1040, 311))
             self.caption(screen, jp + "    [Enter]", en + "    [Enter]")
             return
         if s.scene == "arrival":
@@ -868,9 +875,9 @@ def self_test(screen: pg.Surface) -> None:
         raise AssertionError(target)
 
     g.draw(screen)
-    for _ in range(4):
+    for _ in INTRO:
         send("enter")
-    assert s.scene == "field" and g.intro == 4
+    assert s.scene == "field" and g.intro == len(INTRO)
     for vec in ((1, 0), (1, 1)):
         moved = move_player(s.pos, FrameInput(.05, pg.Vector2(vec)), g.world)
         assert abs(moved.distance_to(s.pos) - 9) < .001

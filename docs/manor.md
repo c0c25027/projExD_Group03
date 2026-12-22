@@ -24,7 +24,7 @@ uv run aoitori.py --test-c
 
 ## 素材の呼び出し
 
-- 共通の background(名前) を screen.blit で表示。返り値は共有するため直接書き換えない。bus は添付を夜にした無人の広場。story.png 左上の旧バス案は使用しない。forest、outside、hall、lab、storage、caught、clear は物語用。desk、book、breaker、chain は小物・鍵の近景。draw_motion は drawer、fusuma、panel と開き具合0〜1を受け取る。
+- 共通の background(名前) を screen.blit で表示。返り値は共有するため直接書き換えない。冒頭は lastbus（最後の1台）→ campusnight（校舎前で迷い、徒歩を決める）→ forest → outside → hall。INTRO の秒数と台詞で調整。bus は予備の無人広場。story.png 左上の旧バス案は使用しない。forest、outside、hall、lab、storage、caught、clear は物語用。desk、book、breaker、chain は小物・鍵の近景。draw_motion は drawer、fusuma、panel と開き具合0〜1を受け取る。
 - 主人公 player.png は下・左・右・上の4行、各行は待機・歩行2コマ。portrait.png は立ち絵。
 - こうかとんは本人の [第4回の素材](https://github.com/c0c25027/ProjExD_4/tree/main/fig) のPNG全10枚を同梱。fig/B_enemy/ の同番号WebPがあればそちらを優先する。原画は等倍。公式キャラクターの利用条件は大学の案内に従い、授業利用の範囲を守る。
 - sound/common/ に合成音 wind・pulse・chime・latch を収録。音声デバイスなしでも起動できる。
