@@ -227,53 +227,53 @@ class CampusMap:
     FLOORS = {
         0: (
             "################################",
-            "#l..2..g.#kk..l....gk.#l..gg.k.#",
-            "#........#............#........#",
-            "#.gg.....#..kk...........kk....#",
-            "#.....k..........kkk..........g#",
-            "#..........g..........#........#",
-            "#k.......#...........l####..####",
-            "###..########..###..###l.......#",
-            "#k....H..#............#........#",
-            "#............k...k..........U..#",
-            "#...kkk........................#",
-            "#........#....g..g....#.G......#",
-            "#l.......#............#...kk...#",
-            "#.....gg.#la...S...kk.#.......l#",
+            "#b..2..#....k#...l#.....#.....l#",
+            "#......#.a...#....#.....#......#",
+            "#..c...#.....#....#.....#.t....#",
+            "#......#.....#....#....v#......#",
+            "###..#####..##....##..#####..###",
+            "#..............................#",
+            "#...............p......G.......#",
+            "#l.............................#",
+            "###..#####..##....##..#####..###",
+            "#......#f....#....#.....#...U..#",
+            "#......#.....#....#.....#......#",
+            "#.H....#...t.#....#.....#......#",
+            "#.....d#.....#.S..#k....#p.....#",
             "################################",
         ),
         1: (
             "################################",
-            "#bba..0d..l#pt....tp#l..bb..tdp#",
-            "#..........#...U....#..........#",
-            "#.d..c.....#..........c........#",
-            "#......ba...............ctc..p.#",
-            "#p...........c....c.#..........#",
-            "#........l.#....l...#a.......l.#",
-            "####..######..rrr...######..####",
-            "#H.f...pp..#..rrr...#.k..l.....#",
-            "#..........#..rrr...........D..#",
-            "#...ctc.....p.rrr..p...........#",
-            "#........t....rrr...#.G..kk....#",
-            "#..........#..rSr...#..........#",
-            "#.bb...da.l#l..X...l#..ap....kk#",
+            "#b.....#....k#...l#.....#.....l#",
+            "#.....0#.a...#.U..#.....#......#",
+            "#..c...#.....#....#.....#.t....#",
+            "#......#.....#....#....v#......#",
+            "####..####..##....###..####..###",
+            "#..............................#",
+            "#...............p..............#",
+            "#l.............................#",
+            "####..####..##....###..####..###",
+            "#......#f....#....#.....#...D..#",
+            "#H.....#.....#....#..G..#......#",
+            "#......#...t.#.S..#.....#......#",
+            "#.....d#.....#.X..#k....#p.....#",
             "################################",
         ),
         2: (
             "################################",
-            "#bblba...bbbl#p...l#.mvm..vm.l.#",
-            "#............#.D...............#",
-            "#.aa..tt..bb.#........vv.......#",
-            "#..................#......mvv..#",
-            "#.bb..aa........rr.#l........p.#",
-            "#........bb..#..rr.#...........#",
-            "#l...........#..rr.####..####..#",
-            "####..###..###..rr.#H.......k..#",
-            "#l..1f.......#..rr.............#",
-            "#.....................kk..m....#",
-            "#.....tt.........l.#........G..#",
-            "#.........p..#.....#...........#",
-            "#aa...l..aa..#.S...#.la..bb..k.#",
+            "#b.....#....k#...l#.....#.....l#",
+            "#......#.a...#.D..#.....#......#",
+            "#..c...#.....#....#.....#.t....#",
+            "#......#.....#....#....v#......#",
+            "#####..###..##....####..###..###",
+            "#..............................#",
+            "#...............p..............#",
+            "#l.............................#",
+            "#####..###..##....####..###..###",
+            "#.1....#f....#....#....H#......#",
+            "#......#.....#....#.....#......#",
+            "#......#...t.#....#.....#...G..#",
+            "#.....d#.....#.S..#k....#p.....#",
             "################################",
         ),
     }
@@ -281,15 +281,10 @@ class CampusMap:
     FURNITURE = {"d": 8, "b": 9, "k": 11, "c": 12, "p": 14, "t": 15,
                  "v": 16, "m": 17, "a": 19, "l": 21, "f": 23, "g": 29}
     OBJECTS = {"0": 8, "1": 23, "2": 18, "H": 10, "X": 22, "U": 24, "D": 25}
-    # 各階の左右の間仕切りと、北西・中央・北東・南西・中央・南東の部屋名と光量。
-    DIVIDERS = ((9, 22), (11, 20), (13, 19))
     ROOMS = (
-        (("POWER", 49), ("STORAGE", 67), ("PUMPS", 52),
-         ("CELLAR", 43), ("BOILER", 60), ("STAIRS", 76)),
-        (("OFFICE", 88), ("FOYER", 107), ("PARLOR", 86),
-         ("TEA ROOM", 74), ("ENTRANCE", 106), ("PANTRY", 61)),
-        (("STACKS", 62), ("GALLERY", 87), ("LAB", 82),
-         ("ARCHIVE", 73), ("GALLERY", 85), ("STORE", 55)),
+        ("POWER", "STORAGE", "PUMPS", "TANK", "CELLAR", "BOILER", "DUCT", "STAIRS"),
+        ("OFFICE", "STUDY", "PARLOR", "SALON", "TEA ROOM", "DINING", "PANTRY", "STAIRS"),
+        ("STACKS", "LAB", "WARD", "STORE", "ARCHIVE", "FILES", "CLOSET", "ATTIC"),
     )
 
     def __init__(self) -> None:
@@ -297,9 +292,9 @@ class CampusMap:
         self.tiles = [pg.transform.scale(
             sheet.subsurface((i % 8 * 20, i // 8 * 20, 20, 20)), (TILE, TILE))
             for i in range(32)]
-        self.beam = self._glow(210, (226, 223, 210))
-        self.lamp = self._glow(124, (127, 91, 49))
-        self.dim = self._glow(87, (49, 33, 21))
+        self.beam = self._glow(171, (152, 190, 238))
+        self.dim = self._glow(78, (34, 53, 77))
+        self.view = pg.Surface((640, 300))
         self.shadow = pg.Surface((TILE, TILE), pg.SRCALPHA)
         self.shadow.fill((7, 4, 10, 100))
         self.mask = pg.Surface(SIZE)
@@ -319,10 +314,12 @@ class CampusMap:
 
     def _room(self, x: int, y: int) -> tuple[str, int]:
         """タイル座標に対応する部屋名と環境光を返す。"""
-        left, right = self.DIVIDERS[self.floor]
-        col = 0 if x < left else 2 if x > right else 1
-        split = 8 if self.floor == 2 and col == 0 else 6 if self.floor == 0 and col == 2 else 7
-        return self.ROOMS[self.floor][col + (3 if y > split else 0)]
+        if 6 <= y <= 8:
+            return "CORRIDOR", 8
+        if 13 <= x <= 18:
+            return ("ENTRANCE" if self.floor == 1 and y > 8 else "LANDING"), 12
+        col = sum(x > edge for edge in (7, 18, 24))
+        return self.ROOMS[self.floor][col + 4 * (y > 8)], (5, 11, 6, 8)[col]
 
     def build_map(self, floor: int = 1) -> MapData:
         """描画と衝突に同じ配置を使用し、Bには従来の記号だけを渡す。"""
@@ -367,10 +364,11 @@ class CampusMap:
             if ch != "#":
                 number = self.OBJECTS[ch] if ch in self.OBJECTS else self.FURNITURE[ch]
                 self.base.blit(self.tiles[number], rect)
-        self.unsteady = lamps[::3]
-        for center in lamps:
-            if center not in self.unsteady:
-                self._light(self.ambient, self.lamp, center)
+        self.unsteady = lamps
+        # 電源の切れた館。ランプは普段消灯している。
+        self.base.blit(pg.transform.grayscale(self.base), (0, 0))
+        self.sight = pg.Surface(SIZE)
+        self.last_cell = None
         self.flicker_until = 0
         self.next_flicker = pg.time.get_ticks() + self.rng.randint(1300, 3200)
         self.bad_lamp = 0
@@ -393,6 +391,25 @@ class CampusMap:
     def _light(target: pg.Surface, glow: pg.Surface, center: tuple[int, int]) -> None:
         target.blit(glow, glow.get_rect(center=center), special_flags=pg.BLEND_RGB_ADD)
 
+    def _visibility(self, center: tuple[int, int]) -> None:
+        """近傍の各マスへ視線を伸ばす。壁の手前までを表示する。"""
+        x, y = center[0] // TILE, (center[1] - 60) // TILE
+        if self.last_cell == (x, y):
+            return
+        self.last_cell = (x, y)
+        self.sight.fill("black")
+        layout = self.FLOORS[self.floor]
+        for j in range(max(0, y - 5), min(15, y + 6)):
+            for i in range(max(0, x - 5), min(32, x + 6)):
+                steps = 4 * max(abs(i - x), abs(j - y))
+                for k in range(1, steps):
+                    u = round(x + (i - x) * k / steps)
+                    v = round(y + (j - y) * k / steps)
+                    if (u, v) != (i, j) and layout[v][u] == "#":
+                        break
+                else:
+                    self.sight.fill("white", cell(i, j))
+
     def draw_field(self, screen: pg.Surface, world: MapData,
                    pos: pg.Vector2, layer: str) -> None:
         """人物の背後に地形、手前に光と操作対象を描く。HUDは暗くしない。"""
@@ -408,21 +425,29 @@ class CampusMap:
             self.bad_lamp = self.rng.randrange(len(self.unsteady))
             self.flicker_until = now + self.rng.randint(110, 320)
             self.next_flicker = now + self.rng.randint(1700, 4700)
+        center = body(pos).center
+        self._visibility(center)
         self.mask.blit(self.ambient, (0, 0))
-        for i, center in enumerate(self.unsteady):
-            weak = now < self.flicker_until and i == self.bad_lamp
-            self._light(self.mask, self.dim if weak else self.lamp, center)
-        self._light(self.mask, self.beam, body(pos).center)
+        if self.unsteady and now < self.flicker_until:
+            self._light(self.mask, self.dim, self.unsteady[self.bad_lamp])
+        self._light(self.mask, self.beam, center)
+        self.mask.blit(self.sight, (0, 0), special_flags=pg.BLEND_RGB_MULT)
         screen.blit(self.mask, (0, 60), (0, 60, 1280, 600), special_flags=pg.BLEND_RGB_MULT)
         focus = near_target(pos, world)
         for key, rect in world.points.items():
-            if pos.distance_to(rect.center) < 185 or key in ("U", "D", "X"):
+            if key == focus or (pos.distance_to(rect.center) < 112 and self.sight.get_at(rect.center).r):
                 if key == focus:
                     pg.draw.rect(screen, GOLD, rect.inflate(4, 4), 2, 4)
                 badge = {"U": "UP", "D": "DN", "0": "1", "1": "2", "2": "3"}.get(key, key)
                 screen.fill("#191720", (rect.x+7, rect.y-6, 26, 17))
                 label(screen, badge, (rect.x + (10 if len(badge) > 1 else 16), rect.y-4),
                       GOLD if key == focus or key in "012" else MINT, 18)
+        # 敵と主人公も含めて切り出す。判定は元の座標系のまま。
+        camera = self.view.get_rect(center=center)
+        self.view.fill("black")
+        area = camera.clip(pg.Rect(0, 60, 1280, 600))
+        self.view.blit(screen, (area.x - camera.x, area.y - camera.y), area)
+        screen.blit(pg.transform.scale(self.view, (1280, 600)), (0, 60))
         room, _ = self._room(int(pos.x // TILE), int((pos.y-60) // TILE))
         label(screen, "HIDDEN" if self.hidden else room, (1070, 682), MINT, 24)
 
@@ -430,6 +455,73 @@ class CampusMap:
         """Hの隣でEを押すと切り替える。Gameが移動停止と敵への通知を担当。"""
         self.hidden = not hidden if key == "H" and pressed else hidden
         return self.hidden
+
+
+class StartScreen:
+    """橘田担当。開始前だけ動作し、終了時に音源を解放する。"""
+
+    def __init__(self) -> None:
+        self.back = pg.transform.grayscale(background("outside"))
+        self.back.fill((76, 104, 140), special_flags=pg.BLEND_RGB_MULT)
+        veil = pg.Surface(SIZE)
+        veil.fill((17, 21, 28))
+        CampusMap._light(veil, CampusMap._glow(610, (160, 174, 194)), (900, 308))
+        self.back.blit(veil, (0, 0), special_flags=pg.BLEND_RGB_MULT)
+        font = japanese_font(114)
+        title = font.render("青 鳥", True, "#d2e5ef") if font else (
+            pg.font.Font(None, 106).render("AOITORI", True, "#d2e5ef"))
+        self.back.blit(title, (110, 187))
+        label(self.back, "A  O  I  T  O  R  I   /   03" if font else "GROUP  03",
+              (118, 158), "#849dae", 22)
+        self.start = pg.Rect(118, 464, 278, 58)
+        self.music = None
+        try:
+            if not pg.mixer.get_init():
+                pg.mixer.init()
+            self.music = pg.mixer.Sound("sound/A_map/title.wav")
+            self.music.set_volume(0.44)
+        except (OSError, pg.error):
+            pass
+
+    def run(self, screen: pg.Surface) -> bool:
+        """開始はEnter・Space・クリック。Mはタイトル曲だけを切り替える。"""
+        clock = pg.time.Clock()
+        muted = False
+        if self.music:
+            self.music.play(loops=-1)
+        try:
+            while True:
+                clock.tick(60)
+                for event in pg.event.get():
+                    if event.type == pg.QUIT:
+                        return False
+                    if event.type == pg.KEYDOWN:
+                        if event.key == pg.K_ESCAPE:
+                            return False
+                        if event.key in (pg.K_RETURN, pg.K_SPACE):
+                            return True
+                        if event.key == pg.K_m and self.music:
+                            muted = not muted
+                            self.music.set_volume(0 if muted else 0.44)
+                    if (event.type == pg.MOUSEBUTTONDOWN and event.button == 1
+                            and self.start.collidepoint(event.pos)):
+                        return True
+                screen.blit(self.back, (0, 0))
+                now = pg.time.get_ticks()
+                for i in range(38):
+                    x = (i * 283 + now // (27 + i)) % SIZE[0]
+                    y = (i * 113 - now // (43 + i)) % SIZE[1]
+                    pg.draw.circle(screen, "#537182", (x, y), 1)
+                hover = self.start.collidepoint(pg.mouse.get_pos())
+                color = "#e5f5fc" if hover else "#92afc1"
+                pg.draw.line(screen, color, self.start.bottomleft, self.start.bottomright)
+                label(screen, "START    /    ENTER", (122, 482), color, 31)
+                sound = "OFF" if muted or not self.music else "ON"
+                label(screen, f"M   MUSIC {sound}       ESC   QUIT", (120, 572), "#8293a3", 21)
+                pg.display.flip()
+        finally:
+            if self.music:
+                self.music.stop()
 
 
 # 担当B　竹内（こうかとんの移動・追跡）
@@ -879,6 +971,8 @@ def main() -> None:
         return
     if testing:
         self_test(screen)
+        return
+    if not StartScreen().run(screen):
         return
     game = Game()
     clock = pg.time.Clock()
