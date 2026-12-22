@@ -1,5 +1,34 @@
 # 竹内｜こうかとんの移動・追跡
 
+**今回のゴール**　こうかとんが壁を避けて移動し、主人公を発見・追跡・見失い、接触時は捕獲を通知する。
+
+[同期手順](manor.md) ・ [素材](assets.md) ・ [共通API](common.md)
+
+## 最初に作るもの
+
+1. `fig/common/kokaton/0.png` を等倍でGに描く。初回の通常起動では1階に敵は出ない。UPの隣でEを押して2階へ。
+2. 移動、壁回避、視認、追跡と解除、接触の順で追加。現在地の単位は画面ピクセル。階移動でKokatonAIは再生成される。
+3. `is_present(world, enemy) -> bool` を維持。標準では2階初到着時にTrue。登場を遅らせるなら、非表示中のstep_enemyは追跡Falseを返す。is_presentは1フレームに複数回呼ばれるためタイマーを進めない。
+4. 初めてTrueになった時だけGameがEの first_encounter を通知する。終了まで移動・捕獲停止。E未実装なら即探索に進む。BからStoryや演出を直接呼ばない。
+
+**完了チェック**　通常起動で2階へ進み、障害物の周りを1周、遮蔽、接触、Rで再試行。Aの隠密が未完成なら、次の独立チェックで隠密中の視認と接触を試す。捕獲後は共通の CAUGHT 表示で合格。
+
+```bash
+uv run python - <<'PY'
+import pygame as pg
+import aoitori as a
+pg.display.init()
+pg.display.set_mode(a.SIZE)
+w = a.CampusMap().build_map(2)
+b = a.KokatonAI()
+p = pg.Vector2(w.enemy_spawn)
+assert not b.can_see(w, w.enemy_spawn, p, True)
+assert not b.check_catch(w.enemy_spawn, a.body(p), True)
+pg.quit()
+PY
+```
+
+
 [担当一覧](README.md) ・ [共通仕様](common.md) ・ [結合試験](testing.md)
 
 編集範囲は [aoitori.py](../aoitori.py) の `KokatonAI` クラス内と、READMEの担当B節。素材は `fig/B_enemy/` に分ける。以下は実装目標。メソッドの引数はselfを省略している。
@@ -18,4 +47,4 @@
 
 ## 単独確認
 
-通常起動し仮のGで巡回→廊下で発見→角を曲がって2秒→解除を確認。隠密と接触も比較する。捕獲した瞬間の表示は仮のCAUGHTでよい。Aの完成マップ、Eの完成動画は不要。
+通常起動し、2階の仮のGで巡回→廊下で発見→角を曲がって2秒→解除を確認。隠密と接触も比較する。捕獲した瞬間の表示は仮のCAUGHTでよい。Aの完成マップ、Eの完成動画は不要。

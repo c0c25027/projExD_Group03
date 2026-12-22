@@ -24,3 +24,7 @@ Eが pg.mixer の初期化、音源選択、ループ、音量、消音、デバ
 - 背景名 lastbus、campusnight、forest、outside、hall、lab、storage、caught、clear はE用。chain はD用。
 - drawer、fusuma、panel は左上から横順で4段階の素材。background("drawer0") から background("drawer3") のように1枚ずつ読める。アニメーションはCが実装する。追加連番は fig/C_search/ の drawer/、fusuma/、panel/ に配置。
 - bottle、broken、hands は謎解き用。fig/C_search/items/letter/ の paper.png は独立した小物、item.json は設定例。別の小物は items/ の下に専用フォルダを作る。拾得・使用・表示や設定読込はCの実装範囲。
+
+## イベント素材
+
+Eの画像は `fig/E_story/cutscenes/イベント名/`、音声は `sound/E_story/cutscenes/イベント名/`。イベント名は intro、first_encounter、basement、clue_0、clue_1、clue_2、ending、capture。フォルダだけでは再生されない。[登録方法と復帰先](E-story.md)を確認する。
