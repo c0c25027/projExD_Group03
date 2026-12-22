@@ -247,13 +247,13 @@ class CampusMap:
             "################################",
             "#d.....#######....##############",
             "#.....0#######.U..##############",
-            "####...#######....!#############",
+            "#rrr...#######....!#############",
             "#......#######....##############",
-            "####+######!###++###!#######!###",
-            "#...........###........####...l#",
-            "#.....#..............G..#......#",
-            "#l..#####........####..........#",
-            "##+#######!####++#####!###!#####",
+            "#+##+######!###+++##!#######!###",
+            "#...........rrr........rrrr...l#",
+            "#.....r..............G..r......#",
+            "#l..rrrrr........rrrr..........#",
+            "##+###+###!####+++####!###!#####",
             "#......#######....##############",
             "#H.....#######....##############",
             "#......!######.S..######!#######",
@@ -266,14 +266,14 @@ class CampusMap:
             "##############.D..##############",
             "#######!######.S..##############",
             "##############....!#############",
-            "#####!###!######+####!#######!##",
-            "#####...l....###.......#####...#",
-            "#..........#.............#.....#",
-            "#.....#####.......##..........l#",
-            "###+########!#!#####+######+####",
+            "#####!###!####+#++###!#######!##",
+            "#rrrr...l....rrr.......rrrrr...#",
+            "#..........r.............r.....#",
+            "#.....rrrrr.......rr..........l#",
+            "#+#+########!#!#####+#+####+#+##",
             "#.1....############....H#......#",
             "#......######!#####.....+......#",
-            "#...###############.....#...Gk.#",
+            "#...rrr############.....#...Gk.#",
             "#......############.....#......#",
             "################################",
         ),
@@ -290,6 +290,8 @@ class CampusMap:
 
     def __init__(self) -> None:
         sheet = pg.image.load("fig/A_map/manor.png").convert_alpha()
+        self.plank = pg.transform.scale(sheet.subsurface((0, 0, 20, 20)), (TILE, TILE))
+        self.plank = pg.transform.grayscale(self.plank)
         self.closed_locker = pg.transform.scale(
             sheet.subsurface((40, 60, 20, 20)), (TILE, TILE))
         self.beam = self._glow(210, (125, 143, 162))
@@ -364,11 +366,11 @@ class CampusMap:
         self.entered = pg.time.get_ticks()
         self.next_flicker = self.entered + self.rng.randint(1700, 4700)
         self.flicker_until = 0
-        # 廊下は等倍。部屋は以前の2.5倍から1.75倍へ引く。
+        # 廊下は等倍。室内は1.25倍に抑え、出入口をまとめて映す。
         self.frame = pg.Surface(self.area.size)
         self.target = self.area.copy()
         if zone != 10:
-            self.target.size = (self.area.width * 7 // 4, self.area.height * 7 // 4)
+            self.target.size = (self.area.width * 5 // 4, self.area.height * 5 // 4)
         self.target.center = (640, 360)
 
     def _doors(self, layout: tuple[str, ...]) -> None:
@@ -399,7 +401,10 @@ class CampusMap:
         wear = pg.Surface(SIZE, pg.SRCALPHA)
         for y, row in enumerate(layout):
             for x, ch in enumerate(row):
-                if ch not in ".SG":
+                # r は元の背景画像にある壁を床へ置き換えた通行マス。
+                if ch == "r":
+                    self.base.blit(self.plank, cell(x, y))
+                if ch not in ".SGr":
                     continue
                 rect = cell(x, y)
                 if layout[y - 1][x] == "#":
