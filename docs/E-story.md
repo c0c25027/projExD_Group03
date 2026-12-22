@@ -1,23 +1,19 @@
 # 鈴木｜ストーリー・ムービー
 
-[担当一覧](README.md) ・ [共通仕様](common.md) ・ [結合試験](testing.md)
+共通版では起動時もRでの再開時も1階から操作できる。オープニングの台詞、文字配置、場面順、操作、表示時間は担当Eが決める。
 
-編集範囲は [aoitori.py](../aoitori.py) の `Story` クラス内と、READMEの担当E節。素材は `fig/e/` と `sound/e/` に分ける。以下は実装目標。メソッドの引数はselfを省略している。
+## 接続箇所
 
-大学で終バスを逃した導入、脱出の結末、捕獲時の失敗を担当する。現状は導入を省略し、本編と仮結果画面だけがある。最初は文字と静止画で通し、後から演出と音を足す。
-
-1. step_story(scene, action, caught, unlocked) → str。最初はfieldとstartが入るのでintroを返す。introでenterならfield。捕獲通知ならcaught、解錠通知ならclear。無入力なら現在の画面を維持する。RとEscは共通部で処理済み。
-2. draw_story(screen, scene, elapsed) → None。経過秒ごとに静止画や字幕を切り替える。描画中にsleep、独自ループ、画面更新を行わない。動画ファイルの再生を必須にせず、pygameだけで動く静止画の連続表示を推奨。
-3. play_cue(cue, muted) → None。画面変更時の通知名はfield、search、keypad、caught、clearなど。初期化直後のintroは直接設定されるため通知なし。音がなくても進行する。Mは共通部が以降の通知に反映し、再生中の音を即時停止する通知はない。
-
-## 演出案
-
-- 0〜3秒　大学の場面と「終バスに乗り遅れた」。3〜6秒　「校舎の出口が開かない」。6秒以降　「3つの数字を探せ。Enterで開始」。途中のEnterでも進める。
-- 脱出は大学での夜明け、失敗は暗転と短い結果表示。どちらもRとEscを案内する。架空の屋外景観は使わない。公開利用が確認できる大学の実写がなければ黒地の字幕で進める。実在の教員名は表示しない。
+- [aoitori.py](../aoitori.py) の Story と README の担当E節を編集する。Game と main の変更は不要。
+- 開始時は step_story に scene="field" と action="start" が渡る。共通版では field を維持する。導入を作るときはここで intro を返し、導入が終わったら field を返す。
+- draw_story には画面、シーン名、経過秒数が渡る。描画中に独自ループや sleep を使わない。caught と clear の結果表示は維持する。
+- 画像は background("lastbus")、background("campusnight")、background("forest")、background("outside")、background("hall") で個別に参照できる。立ち絵は fig/common/portrait.png。使用する画像だけ読み込む。
+- 差し替え先は fig/E_story/ と sound/E_story/。intro シーンを返すと共通の音声処理が bgm/intro.ogg 等を探す。詳しくは[素材仕様](assets.md)参照。
+- 自動テストは共通版での1階開始を確認する。導入を実装したら、結合時に代表者とテストの開始操作を更新する。
 
 ## 単独確認
 
-通常起動で導入を確認。B・Dの完成前は次のコマンドで両結果の描画を個別に試せる。引数のcaughtをclearに変えて再実行する。これはローカルの動作確認専用で、ファイルの編集は不要。
+`uv run aoitori.py` で確認。結果画面のテストは次の通り。caught を clear に変更すると脱出画面になる。
 
 ```sh
 uv run python -c "import aoitori as a; a.pg.display.init(); a.pg.font.init(); s=a.pg.display.set_mode(a.SIZE); g=a.Game(); g.apply_result('caught'); g.draw(s); a.pg.display.flip(); a.pg.time.wait(2000); a.pg.quit()"

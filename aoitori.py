@@ -220,16 +220,6 @@ class Inventory:
         label(screen, "Click / Enter    Close", (536, 617), WHITE, 24)
 
 
-INTRO = (
-    ("lastbus", "あっ……待って！　……行っちゃった。今の、終バスだよな。", "Wait! ...That was the last bus.", 3.6),
-    ("campusnight", "……どうしよう。もうバスもないし、今から行けるところもない。", "What now? No more buses. Nowhere to go.", 4.4),
-    ("campusnight", "……仕方ない。駅まで歩いて帰るか。", "Guess I'll walk to the station.", 3.2),
-    ("forest", "裏山を抜ければ、少しは近道になるはずだ。", "Through the woods should be quicker.", 3.2),
-    ("outside", "こんな所に館なんてあったっけ。……2階に灯りがついてる。", "A house out here? There's a light upstairs.", 3.6),
-    ("hall", "……開かない。事務室に鍵があるかも。2階にも行ってみよう。", "Locked in. Search the office, then go upstairs.", 4.0),
-)
-
-
 ART = {
     "riddle": ("bottle", "old_broken", "old_letter", "hands"),
     "drawer": ("drawer0", "drawer1", "drawer2", "drawer3"),
@@ -795,8 +785,6 @@ class Game:
         self.player = PlayerSprite()
         self.muted = False
         self.audio = Audio()
-        self.portrait = pg.transform.smoothscale(
-            pg.image.load("fig/common/portrait.png").convert_alpha(), (180, 270))
         self.font = japanese_font(22)
         self.reset_game()
 
@@ -816,7 +804,6 @@ class Game:
         self.state = GameState(pg.Vector2(self.world.spawn), self.world.enemy_spawn,
                                self.lock.make_code(random.Random()))
         self.state.scene = self.story.step_story("field", "start", False, False)
-        self.intro = 0
         self.elapsed = 0.0
 
     def travel(self, floor: int) -> None:
@@ -859,11 +846,6 @@ class Game:
         if f.action == "mute":
             self.muted = not self.muted
             self.audio.mute(self.muted)
-        if self.intro < len(INTRO):
-            if f.action == "enter" or self.elapsed >= INTRO[self.intro][3]:
-                self.intro += 1
-                self.elapsed = 0
-            return
         if s.scene == "arrival":
             if self.elapsed >= 1.25 or f.action == "enter":
                 self.apply_result("warning" if not self.alert else "field")
@@ -930,20 +912,9 @@ class Game:
         screen.fill("#0d171e")
         s = self.state
         track = s.scene
-        if self.intro < len(INTRO):
-            track = "intro"
-        elif s.scene in ("field", "arrival", "warning"):
+        if s.scene in ("field", "arrival", "warning"):
             track = "chase" if s.chasing or s.scene == "warning" else "field"
         self.audio.switch(track, self.muted)
-        if self.intro < len(INTRO):
-            name, jp, en, _ = INTRO[self.intro]
-            screen.blit(background(name), (0, 0))
-            if self.intro == 1 and self.elapsed < .85:
-                return
-            if self.intro in (1, 2):
-                screen.blit(self.portrait, (1040, 311))
-            self.caption(screen, jp + "    [Enter]", en + "    [Enter]")
-            return
         if s.scene == "arrival":
             screen.blit(background(("storage", "hall", "lab")[self.floor]), (0, 0))
             self.caption(screen, ("地下倉庫", "1階 玄関", "2階 研究室")[self.floor],
@@ -1141,9 +1112,8 @@ def self_test(screen: pg.Surface) -> None:
         raise AssertionError(target)
 
     g.draw(screen)
-    for _ in INTRO:
-        send("enter")
-    assert s.scene == "field" and g.intro == len(INTRO)
+    assert s.scene == "field" and g.floor == 1
+    assert tuple(s.pos) == g.world.spawn
     for vec in ((1, 0), (1, 1)):
         moved = move_player(s.pos, FrameInput(.05, pg.Vector2(vec)), g.world)
         assert abs(moved.distance_to(s.pos) - 9) < .001
@@ -1219,7 +1189,7 @@ def self_test(screen: pg.Surface) -> None:
         send(key)
     assert s.scene == "clear"
     send("restart")
-    assert not g.state.found and g.state.scene == "field"
+    assert not g.state.found and g.state.scene == "field" and g.floor == 1
     print("PASS: movement, collision, hide, clues, lock, clear, restart")
 
 
