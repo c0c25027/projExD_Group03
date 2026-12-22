@@ -1,5 +1,7 @@
 """青鳥（Group03）第5回共通ベース。起動は python aoitori.py。"""
 import os
+import json
+from pathlib import Path
 import random
 import sys
 from collections import deque
@@ -125,6 +127,99 @@ def label(screen: pg.Surface, text: str, xy: tuple[int, int],
 FONTS: dict[int, pg.font.Font] = {}
 
 
+def japanese_font(size: int) -> pg.font.Font | None:
+    """WSL、Windows、Ubuntuで利用可能な日本語フォントを選ぶ。"""
+    for path in ("/mnt/c/Windows/Fonts/meiryo.ttc", "C:/Windows/Fonts/meiryo.ttc",
+                 "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"):
+        if os.path.isfile(path):
+            return pg.font.Font(path, size)
+    return None
+
+
+def asset(folder: str, name: str, owner: str) -> str:
+    """担当者の差分がある時だけ同梱素材を上書き表示する。"""
+    local = f"{folder}/{owner}/{name}"
+    return local if os.path.isfile(local) else f"{folder}/common/{name}"
+
+
+class Inventory:
+    """一人称用の拾得物。取得と表示を分け、調査終了後も保持する。"""
+
+    def __init__(self) -> None:
+        self.items = {}
+        self.held: list[str] = []
+        self.view = ""
+        self.age = 0.0
+        self.font = japanese_font(24)
+        for path in sorted(Path("fig/C_search/items").glob("*/item.json")):
+            data = json.loads(path.read_text(encoding="utf-8"))
+            picture = pg.image.load(str(path.parent / data["image"])).convert_alpha()
+            rect = pg.Rect(data["rect"])
+            data["area"] = rect
+            for name, box in (("small", rect), ("icon", pg.Rect(0, 0, 60, 40)),
+                              ("large", pg.Rect(0, 0, 780, 495))):
+                size = picture.get_rect().fit(box).size
+                data[name] = pg.transform.smoothscale(picture, size)
+            self.items[path.parent.name] = data
+
+    def nearby(self, scene: str) -> list[str]:
+        """現在の机や棚に残っている小物だけを返す。"""
+        return [key for key, item in self.items.items()
+                if key not in self.held and item["scene"] == scene]
+
+    @staticmethod
+    def slot(i: int) -> pg.Rect:
+        """画面上端の所持品欄。"""
+        return pg.Rect(1185 - (i % 12) * 74, 70 + (i // 12)*54, 70, 48)
+
+    def handle(self, scene: str, f: FrameInput) -> bool:
+        """所持品への操作を部屋のクリック処理に流さない。"""
+        self.age = min(.25, self.age + f.dt)
+        if self.view:
+            if f.click or f.action in ("enter", "delete", "back"):
+                self.view = ""
+            return True
+        for i, key in enumerate(self.held):
+            if (f.click and self.slot(i).collidepoint(f.click)) or (
+                    f.action == "delete" and key == "letter"):
+                self.view, self.age = key, 0.0
+                return True
+        for key in self.nearby(scene):
+            if ((f.click and self.items[key]["area"].collidepoint(f.click)) or
+                    (key == "letter" and f.action == "enter")):
+                self.held.append(key)
+                return True
+        return False
+
+    def draw(self, screen: pg.Surface, scene: str) -> None:
+        """アイコンと拡大表示を背景より手前に重ねる。"""
+        for key in self.nearby(scene):
+            data = self.items[key]
+            pic = data["small"]
+            screen.blit(pic, pic.get_rect(center=data["area"].center))
+        for i, key in enumerate(self.held):
+            box = self.slot(i)
+            pg.draw.rect(screen, "#121319", box)
+            pg.draw.rect(screen, GOLD, box, 2)
+            icon = self.items[key]["icon"]
+            screen.blit(icon, icon.get_rect(center=box.center))
+        if not self.view:
+            return
+        data = self.items[self.view]
+        veil = pg.Surface(SIZE, pg.SRCALPHA)
+        veil.fill((4, 5, 9, 152))
+        screen.blit(veil, (0, 0))
+        pic = data["large"]
+        y = 357 + round(90 * (1 - self.age / .25)**2)
+        screen.blit(pic, pic.get_rect(center=(640, y)))
+        font = self.font or pg.font.Font(None, 32)
+        lines = data.get("ja" if self.font else "en", [])
+        for i, line in enumerate(lines):
+            ink = font.render(line, True, "#211e18")
+            screen.blit(ink, ink.get_rect(center=(640, y + (2*i-len(lines)+1)*34)))
+        label(screen, "Click / Enter    Close", (536, 617), WHITE, 24)
+
+
 INTRO = (
     ("lastbus", "あっ……待って！　……行っちゃった。今の、終バスだよな。", "Wait! ...That was the last bus.", 3.6),
     ("campusnight", "……どうしよう。もうバスもないし、今から行けるところもない。", "What now? No more buses. Nowhere to go.", 4.4),
@@ -136,6 +231,7 @@ INTRO = (
 
 
 ART = {
+    "riddle": ("bottle", "old_broken", "old_letter", "hands"),
     "drawer": ("drawer0", "drawer1", "drawer2", "drawer3"),
     "fusuma": ("fusuma0", "fusuma1", "fusuma2", "fusuma3"),
     "panel": ("panel0", "panel1", "panel2", "panel3"),
@@ -148,15 +244,29 @@ BACKGROUNDS: dict[str, pg.Surface] = {}
 
 def background(name: str) -> pg.Surface:
     """4分割画像から指定場面を一度だけ展開する。返り値は描画専用。"""
-    if name in ("lastbus", "campusnight", "bus") and name not in BACKGROUNDS:
-        empty = pg.image.load(f"fig/common/{name}.png").convert()
+    owner = "D_lock" if name == "chain" else "E_story"
+    if name in ("bottle", "hands", "broken", "desk", "book", "breaker"):
+        owner = "C_search"
+    override = f"fig/{owner}/{name}.png"
+    if name not in BACKGROUNDS and (name in ("lastbus", "campusnight", "bus", "broken")
+                                    or os.path.isfile(override)):
+        empty = pg.image.load(asset("fig", name + ".png", owner)).convert()
         BACKGROUNDS[name] = pg.transform.smoothscale(empty, SIZE)
     if name not in BACKGROUNDS:
         sheet = next(k for k, names in ART.items() if name in names)
-        source = pg.image.load(f"fig/common/{sheet}.png")
+        source = pg.image.load(asset("fig", sheet + ".png", owner))
         w, h = source.get_width() // 2, source.get_height() // 2
         for i, key in enumerate(ART[sheet]):
+            if key in BACKGROUNDS:
+                continue
             area = (i % 2 * w + 2, i // 2 * h + 2, w - 4, h - 4)
+            directory = "D_lock" if key == "chain" else (
+                "C_search" if sheet in ("riddle", "inspect", "drawer", "fusuma", "panel")
+                else "E_story")
+            custom = f"fig/{directory}/{key}.png"
+            if os.path.isfile(custom):
+                BACKGROUNDS[key] = pg.transform.smoothscale(pg.image.load(custom).convert(), SIZE)
+                continue
             BACKGROUNDS[key] = pg.transform.smoothscale(
                 source.subsurface(area).convert(), SIZE)
     return BACKGROUNDS[name]
@@ -194,6 +304,86 @@ def draw_marker(screen: pg.Surface, key: str, rect: pg.Rect) -> None:
     pg.draw.rect(screen, "#16181e", rect.inflate(-6, -6), border_radius=5)
     pg.draw.rect(screen, color, rect.inflate(-6, -6), 2, 5)
     label(screen, mark, (rect.x + (7 if len(mark) > 1 else 14), rect.y+12), color, 23)
+
+
+class Audio:
+    """音源は起動時に一度だけ検出し、曲が変わる時だけ読み込む。"""
+
+    TRACKS = ("intro", "field", "chase", "search", "keypad", "clear", "caught")
+    EFFECTS = {
+        "arrival": ("A_map", "stairs", "latch"),
+        "warning": ("B_enemy", "warning", "pulse"),
+        "caught": ("B_enemy", "caught", "pulse"),
+        "search": ("C_search", "inspect", "latch"),
+        "keypad": ("D_lock", "keypad", "latch"),
+        "clear": ("E_story", "clear", "chime"),
+    }
+
+    def __init__(self) -> None:
+        self.current = ""
+        self.enabled = False
+        self.ambient = None
+        self.tracks = {}
+        self.sfx = {}
+        try:
+            pg.mixer.init()
+        except pg.error:
+            return
+        self.enabled = True
+        for name in self.TRACKS:
+            for ext in ("ogg", "mp3", "wav"):
+                path = f"sound/E_story/bgm/{name}.{ext}"
+                if os.path.isfile(path):
+                    self.tracks[name] = path
+                    break
+        self.ambient = self.sound("E_story/ambient/wind", "wind")
+        if self.ambient:
+            self.ambient.set_volume(.28)
+            self.ambient.play(-1)
+        for cue, (owner, name, fallback) in self.EFFECTS.items():
+            self.sfx[cue] = self.sound(f"{owner}/sfx/{name}", fallback)
+
+    @staticmethod
+    def sound(stem: str, fallback: str) -> pg.mixer.Sound | None:
+        """未配置・破損時は共通の合成音を試す。"""
+        for filename in (f"sound/{stem}.wav", f"sound/{stem}.ogg",
+                         f"sound/common/{fallback}.wav"):
+            if os.path.isfile(filename):
+                try:
+                    return pg.mixer.Sound(filename)
+                except (pg.error, OSError):
+                    continue
+        return None
+
+    def switch(self, name: str, muted: bool) -> None:
+        """探索中に専用曲がなければ通常曲を継続する。"""
+        if not self.enabled:
+            return
+        if name not in self.tracks and name in ("chase", "search", "keypad"):
+            name = "field"
+        if name == self.current:
+            return
+        self.current = name
+        pg.mixer.music.stop()
+        if name in self.tracks:
+            try:
+                pg.mixer.music.load(self.tracks[name])
+                pg.mixer.music.set_volume(0 if muted else .4)
+                pg.mixer.music.play(-1)
+            except (pg.error, OSError):
+                self.tracks.pop(name, None)
+                self.current = ""
+
+    def mute(self, muted: bool) -> None:
+        """MでBGM・環境音・再生中の効果音を切り替える。"""
+        if self.enabled:
+            pg.mixer.music.set_volume(0 if muted else .4)
+            if self.ambient:
+                self.ambient.set_volume(0 if muted else .28)
+            if muted:
+                for sample in self.sfx.values():
+                    if sample:
+                        sample.stop()
 
 
 class PlayerSprite:
@@ -400,6 +590,74 @@ class Investigation:
         self.opened = [False] * 3
         self.notes = [""] * 3
         self.timer = [0.0] * 3
+        self.pressed: list[int] = []
+        self.stage = "bottle"
+        self.flash = 0.0
+        self.note_font = japanese_font(23)
+        self.bag = Inventory()
+
+    HANDS = ((177, 266, 200, 240), (406, 83, 456, 481), (892, 206, 236, 305))
+    ORDER = (1, 0, 2)
+
+    def _riddle_input(self, frame: FrameInput) -> None:
+        """2階の瓶、古文書、手形を順に調べる。失敗しても手紙を残す。"""
+        self.flash = max(0, self.flash - frame.dt)
+        enter = frame.action == "enter"
+        click = frame.click
+
+        def hit(rect: tuple[int, int, int, int]) -> bool:
+            return click is not None and pg.Rect(rect).collidepoint(click)
+
+        if self.stage == "bottle":
+            if enter or hit((545, 60, 193, 600)):
+                self.stage = "broken"
+                self.flash = .22
+        elif self.stage == "hands":
+            if enter and not self.pressed:
+                self.bag.view, self.bag.age = "letter", 0.0
+                return
+            for index, rect in enumerate(self.HANDS):
+                if frame.action == ("a", "s", "d")[index] or hit(rect):
+                    if index != self.ORDER[len(self.pressed)]:
+                        self.pressed.clear()
+                        self.flash = .65
+                    else:
+                        self.flash = 0
+                        self.pressed.append(index)
+                        if len(self.pressed) == 3:
+                            self.stage = "solved"
+                            self.opened[1] = True
+                    return
+
+    def _draw_riddle(self, screen: pg.Surface) -> None:
+        """日本語の表示に対応しない環境では英語でヒントを示す。"""
+        screen.blit(background(self.stage), (0, 0))
+        screen.fill("#0d171e", (0, 0, 1280, 60))
+        screen.fill("#0d171e", (0, 660, 1280, 60))
+        jp = self.note_font is not None
+        font = self.note_font or pg.font.Font(None, 36)
+
+        def write(pair: tuple[str, str], x: int, y: int, ink: str = WHITE) -> None:
+            screen.blit(font.render(pair[0 if jp else 1], True, ink), (x, y))
+
+        if self.stage == "hands":
+            for i, box in enumerate(self.HANDS):
+                rect = pg.Rect(box)
+                if i in self.pressed:
+                    pg.draw.ellipse(screen, "#d0ac62", rect, 4)
+                label(screen, ("A", "S", "D")[i], (rect.centerx-9, 556), GOLD, 30)
+            prompt = (("違う……もう一度。", "Wrong order. Try again.") if self.flash else
+                      ("右上の手紙を読み、順に触れる   /   A・S・D", "Read the note (top right) then touch prints   /   A S D"))
+        elif self.stage == "broken":
+            if self.flash:
+                glow = int(self.flash * 240)
+                screen.fill((glow, glow, glow), special_flags=pg.BLEND_RGB_ADD)
+            prompt = ("破片の間に、白い紙がある。", "A folded note among the shards.")
+        else:
+            prompt = ("瓶の底に何かが入っている。", "Something is trapped inside the bottle.")
+        write(prompt, 42, 671)
+
+
 
     def open_search(self, key: str, chasing: bool, hidden: bool) -> bool:
         """安全な調査地点だけ開く。"""
@@ -408,6 +666,14 @@ class Investigation:
     def pick_clue(self, key: str, frame: FrameInput) -> int | None:
         """開閉中は取得を待ち、完全に開いた後にだけ小物を拾う。"""
         i = int(key)
+        scene = self.stage if i == 1 and self.stage != "solved" else self.OBJECTS[i][0]
+        if self.bag.handle(scene, frame):
+            if self.stage == "broken" and "letter" in self.bag.held:
+                self.stage = "hands"
+            return None
+        if i == 1 and self.stage != "solved":
+            self._riddle_input(frame)
+            return None
         _, door, item, _ = self.OBJECTS[i]
         self.timer[i] = max(0, self.timer[i] - frame.dt)
         direction = 1 if self.opened[i] else -1
@@ -432,6 +698,10 @@ class Investigation:
     def draw_search(self, screen: pg.Surface, key: str, discovered: bool) -> None:
         """上端・下端を共通表示用に確保し、調査対象は切り取らない。"""
         i = int(key)
+        if i == 1 and self.stage != "solved":
+            self._draw_riddle(screen)
+            self.bag.draw(screen, self.stage)
+            return
         name, door, item, hint = self.OBJECTS[i]
         draw_motion(screen, name, self.progress[i])
         screen.fill("#0d171e", (0, 0, 1280, 60))
@@ -448,6 +718,7 @@ class Investigation:
         elif discovered:
             prompt = "Already recorded"
         label(screen, prompt + "     /     Click or Enter     Esc   Back", (36, 680), GOLD, 24)
+        self.bag.draw(screen, name)
 
 
 # 担当D　徳田（暗証番号・解錠）
@@ -511,13 +782,8 @@ class Story:
         label(screen, "R   Restart          Esc   Quit", (508, 387))
 
     def play_cue(self, cue: str, muted: bool) -> None:
-        """音声デバイスのない環境でもプレイできる。"""
-        if muted or not pg.mixer.get_init():
-            return
-        name = {"warning": "pulse", "caught": "pulse", "clear": "chime",
-                "arrival": "latch", "search": "latch", "keypad": "latch"}.get(cue)
-        if name:
-            pg.mixer.Sound(f"sound/common/{name}.wav").play()
+        """Eの追加演出用。共通音はGameが再生する。"""
+        pass
 
 
 # ===== COMMON : representative only ===========================
@@ -528,21 +794,10 @@ class Game:
         """共通設定を初期化してゲームを開始する。"""
         self.player = PlayerSprite()
         self.muted = False
-        try:
-            pg.mixer.init()
-            self.wind = pg.mixer.Sound("sound/common/wind.wav")
-            self.wind.set_volume(.28)
-            self.wind.play(-1)
-        except pg.error:
-            self.wind = None
+        self.audio = Audio()
         self.portrait = pg.transform.smoothscale(
             pg.image.load("fig/common/portrait.png").convert_alpha(), (180, 270))
-        self.font = None
-        for path in ("/mnt/c/Windows/Fonts/meiryo.ttc", "C:/Windows/Fonts/meiryo.ttc",
-                     "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"):
-            if os.path.isfile(path):
-                self.font = pg.font.Font(path, 22)
-                break
+        self.font = japanese_font(22)
         self.reset_game()
 
     def reset_game(self) -> None:
@@ -589,6 +844,9 @@ class Game:
         if self.state.scene != scene:
             self.state.scene = scene
             self.elapsed = 0.0
+            sample = self.audio.sfx.get(scene)
+            if sample and not self.muted:
+                sample.play()
             self.story.play_cue(scene, self.muted)
 
     def update(self, f: FrameInput) -> None:
@@ -600,8 +858,7 @@ class Game:
             return
         if f.action == "mute":
             self.muted = not self.muted
-            if self.wind:
-                self.wind.set_volume(0 if self.muted else .28)
+            self.audio.mute(self.muted)
         if self.intro < len(INTRO):
             if f.action == "enter" or self.elapsed >= INTRO[self.intro][3]:
                 self.intro += 1
@@ -620,6 +877,9 @@ class Game:
             return
         if s.scene in ("search", "keypad"):
             if f.action == "back":
+                if s.scene == "search" and self.search.bag.view:
+                    self.search.bag.view = ""
+                    return
                 self.apply_result("field")
             elif s.scene == "search":
                 clue = self.search.pick_clue(s.target, f)
@@ -669,6 +929,12 @@ class Game:
         """フィールドまたは専用画面と取得状況を描画する。"""
         screen.fill("#0d171e")
         s = self.state
+        track = s.scene
+        if self.intro < len(INTRO):
+            track = "intro"
+        elif s.scene in ("field", "arrival", "warning"):
+            track = "chase" if s.chasing or s.scene == "warning" else "field"
+        self.audio.switch(track, self.muted)
         if self.intro < len(INTRO):
             name, jp, en, _ = INTRO[self.intro]
             screen.blit(background(name), (0, 0))
@@ -910,11 +1176,24 @@ def self_test(screen: pg.Surface) -> None:
         assert s.scene == "search"
         idx = int(key)
         _, door, item, _ = g.search.OBJECTS[idx]
+        if idx == 1:
+            for xy in ((640, 314), (765, 425), (1210, 88), (620, 385), (246, 421)):
+                g.update(FrameInput(0, pg.Vector2(), click=xy))
+                g.draw(screen)
+            assert not g.search.pressed and g.search.stage == "hands"
+            assert g.search.bag.held == ["letter"]
+            send("delete")
+            assert g.search.bag.view == "letter"
+            send("enter")
+            for hand in (1, 0, 2):
+                xy = pg.Rect(g.search.HANDS[hand]).center
+                g.update(FrameInput(0, pg.Vector2(), click=xy))
+            assert g.search.stage == "solved"
         if not g.search.opened[idx]:
             g.update(FrameInput(0, pg.Vector2(), click=pg.Rect(door).center))
-            for _ in range(20):
-                g.update(FrameInput(.05, pg.Vector2()))
-                g.draw(screen)
+        for _ in range(20):
+            g.update(FrameInput(.05, pg.Vector2()))
+            g.draw(screen)
         g.update(FrameInput(0, pg.Vector2(), click=pg.Rect(item).center))
         assert s.scene == "field" and idx in s.found
 
