@@ -1,5 +1,4 @@
 """青鳥（Group03）第5回共通ベース。起動は python aoitori.py。"""
-import math
 import os
 import random
 import sys
@@ -13,6 +12,7 @@ os.chdir(os.path.dirname(os.path.abspath(__file__)))
 SIZE = (1280, 720)
 TILE = 40
 SPEED = 180
+CLUE_DIGITS = {0: (0,), 1: (1, 2)}
 WHITE = "#e2e8e6"
 MINT = "#96e7d2"
 GOLD = "#edc68c"
@@ -34,7 +34,7 @@ class MapData:
 
 
 def base_map(rows: tuple[str, ...]) -> MapData:
-    """0～2は調査点。Hは隠れ場所、Xは出口、Gは敵の初期位置。"""
+    """0・1は調査点。Hは隠れ場所、Xは出口、Gは敵の初期位置。"""
     cells = [(symbol, cell(x, y)) for y, row in enumerate(rows)
              for x, symbol in enumerate(row)]
     marks = {s: r for s, r in cells if s in "012HXUDSG"}
@@ -245,36 +245,36 @@ class CampusMap:
         ),
         1: (
             "################################",
-            "#d.....#.b...#....#.....#......#",
-            "#.....0#.....#.U..#..c..#......#",
-            "####...#.....#..........#......#",
-            "#......#.....#....#.....#....p.#",
-            "####.######.###..###.#######.###",
+            "#d.....#######....##############",
+            "#.....0#######.U..##############",
+            "####...#######....!#############",
+            "#......#######....##############",
+            "####+######!###++###!#######!###",
             "#...........###........####...l#",
-            "#.....#.................#......#",
+            "#.....#..............G..#......#",
             "#l..#####........####..........#",
-            "##.#######.####..#####.###.#####",
-            "#......#.....#....#.....#...D..#",
-            "#H.....#.....#....#..G..###....#",
-            "#............#.S..#............#",
-            "#......#....t#.X..#.....#......#",
+            "##+#######!####++#####!###!#####",
+            "#......#######....##############",
+            "#H.....#######....##############",
+            "#......!######.S..######!#######",
+            "#......#######.X..##############",
             "################################",
         ),
         2: (
             "################################",
-            "#.....b#.....#....#.....#v.....#",
-            "#......#.....#.D..####..#......#",
-            "#............#....#.....#......#",
-            "#......#....b#..........#......#",
-            "#####.###.######.####.#######.##",
+            "##############....##############",
+            "##############.D..##############",
+            "#######!######.S..##############",
+            "##############....!#############",
+            "#####!###!######+####!#######!##",
             "#####...l....###.......#####...#",
             "#..........#.............#.....#",
             "#.....#####.......##..........l#",
-            "###.########.#.#####.######.####",
-            "#.1....#.....#....#....H#......#",
-            "#......#..........#............#",
-            "#...####.....#....#.....#...Gk.#",
-            "#......#.....#.S..#.....#......#",
+            "###+########!#!#####+######+####",
+            "#.1....############....H#......#",
+            "#......######!#####.....+......#",
+            "#...###############.....#...Gk.#",
+            "#......############.....#......#",
             "################################",
         ),
     }
@@ -330,7 +330,7 @@ class CampusMap:
         self.hidden = False
         layout = self.FLOORS[floor]
         symbols = {char: "=" for char in self.FURNITURE}
-        symbols["r"] = "."
+        symbols.update({"r": ".", "+": ".", "!": "#"})
         table = str.maketrans(symbols)
         world = base_map(tuple(row.translate(table) for row in layout))
         self.zone = -1
@@ -356,6 +356,7 @@ class CampusMap:
         layout = self.FLOORS[self.floor]
         self.base.set_clip(self.area)
         self._age_floor(layout)
+        self._doors(layout)
         self.base.set_clip(None)
         self.unsteady = [cell(x, y).center for y, row in enumerate(layout)
                          for x, ch in enumerate(row) if ch == "l" and self._zone(x, y) == zone]
@@ -369,6 +370,28 @@ class CampusMap:
         if zone != 10:
             self.target.size = (self.area.width * 7 // 4, self.area.height * 7 // 4)
         self.target.center = (640, 360)
+
+    def _doors(self, layout: tuple[str, ...]) -> None:
+        """開いた戸口には行き先、施錠扉には板と赤い×を描く。"""
+        for y, row in enumerate(layout):
+            for x, ch in enumerate(row):
+                if ch not in "+!":
+                    continue
+                rect = cell(x, y)
+                pg.draw.rect(self.base, "#81929e", rect, 3)
+                door = rect.inflate(-6, -4)
+                if ch == "!":
+                    self.base.fill("#493b3c", door)
+                    pg.draw.line(self.base, "#cf746c", door.topleft, door.bottomright, 4)
+                    pg.draw.line(self.base, "#cf746c", door.topright, door.bottomleft, 4)
+                else:
+                    self.base.fill("#0b1720", door)
+                    pg.draw.rect(self.base, "#a1decf", door, 2)
+                    dest = self._zone(x, 4 if y == 5 else 10)
+                    marks = {1: {0: "1", 2: "UP", 5: "H", 7: "X"},
+                             2: {2: "DN", 5: "2", 8: "H", 9: ">>"}}
+                    tag = marks[self.floor].get(dest, "<>") if y in (5, 9) else "<>"
+                    label(self.base, tag, (rect.x + 8, rect.y + 12), MINT, 20)
 
     def _age_floor(self, layout: tuple[str, ...]) -> None:
         """床の傷、壁際の影、敷居を入階時に一度だけ描く。"""
@@ -458,164 +481,6 @@ class CampusMap:
         return self.hidden
 
 
-class StartScreen:
-    """橘田担当。開始前だけ動作し、終了時に音源を解放する。"""
-
-    def __init__(self) -> None:
-        try:
-            source = pg.image.load("fig/A_map/manor_night.webp").convert()
-        except (pg.error, OSError):
-            source = self._hillside()
-        scale = max(1280 / source.get_width(), 720 / source.get_height())
-        full = pg.transform.smoothscale(source, (round(source.get_width() * scale),
-                                                  round(source.get_height() * scale)))
-        crop = pg.Rect(0, 0, *SIZE)
-        crop.center = full.get_rect().center
-        self.back = full.subsurface(crop).copy()
-        self.back.fill((165, 191, 218), special_flags=pg.BLEND_RGB_MULT)
-        self.shade = pg.Surface(SIZE, pg.SRCALPHA)
-        for x in range(1280):
-            alpha = int(24 + 193 * max(0, 1 - x / 560))
-            pg.draw.line(self.shade, (2, 6, 10, alpha), (x, 0), (x, 719))
-        self.rng = random.Random()
-        self.rain = [(self.rng.randrange(1280), self.rng.randrange(780),
-                      self.rng.randint(370, 560) if i < 150 else self.rng.randint(740, 940))
-                     for i in range(202)]
-        self.fog = CampusMap._glow(140, (10, 13, 16))
-        self.fog = pg.transform.smoothscale(self.fog, (1120, 190))
-        self.flash_at = self.rng.randint(4000, 12000)
-        self.gate = pg.font.Font(None, 32).render("Press ENTER", True, "#c8d8f0")
-        self.ui = pg.Surface(SIZE, pg.SRCALPHA)
-        font = japanese_font(114)
-        title = font.render("青 鳥", True, "#d2e5ef") if font else (
-            pg.font.Font(None, 106).render("AOITORI", True, "#d2e5ef"))
-        self.ui.blit(title, (110, 187))
-        label(self.ui, "A  O  I  T  O  R  I   /   03" if font else "GROUP  03",
-              (118, 158), "#849dae", 22)
-        self.start = pg.Rect(118, 464, 278, 58)
-        self.music = None
-        try:
-            if not pg.mixer.get_init():
-                pg.mixer.init()
-            self.music = pg.mixer.Sound("sound/A_map/title.wav")
-            self.music.set_volume(0.44)
-        except (OSError, pg.error):
-            pass
-
-    @staticmethod
-    def _hillside() -> pg.Surface:
-        """館の手前から谷越しに片柳研究所棟を望む架空の夜景。"""
-        sky = pg.Surface(SIZE)
-        for y in range(720):
-            haze = max(0, 1 - abs(y - 402) / 404)
-            shade = round(9 + 53 * haze)
-            pg.draw.line(sky, (shade, shade + 6, shade + 12), (0, y), (1280, y))
-        rng = random.Random(27)
-        for layer in range(3):
-            ridge = [(x, round(315 + layer * 42 + 37 * math.sin(x / 89 + layer)
-                               + rng.uniform(-5, 5))) for x in range(0, 840, 5)]
-            tone = 42 - layer * 7
-            pg.draw.polygon(sky, (tone, tone + 6, tone + 11), ridge + [(840, 720), (0, 720)])
-        # 塔のガラス屋根、連続窓、左右の低層棟。手前の樹林で基部を隠す。
-        pg.draw.rect(sky, "#19232d", (386, 368, 216, 38))
-        pg.draw.rect(sky, "#151d25", (472, 292, 44, 114))
-        pg.draw.polygon(sky, "#212f39", [(476, 292), (494, 277), (512, 292)])
-        pg.draw.lines(sky, "#657781", False, [(476, 292), (494, 277), (512, 292)])
-        for x in range(480, 511, 6):
-            pg.draw.line(sky, "#33434c", (494, 278), (x, 292))
-            pg.draw.line(sky, "#26313a", (x, 297), (x, 368))
-        for x in range(390, 600, 7):
-            for y in range(302 if 472 < x < 516 else 374, 393, 9):
-                if rng.random() < .14:
-                    pg.draw.rect(sky, "#98a49f", (x, y, 3, 2))
-        pg.draw.ellipse(sky, "#627982", (488, 367, 12, 26))
-        for x in range(720):
-            top = round(404 - abs(x - 490) * .31 - rng.uniform(0, 18))
-            pg.draw.line(sky, "#0c1219", (x, top), (x, 720))
-        # 保持した縦横比で館を右へ寄せ、境目だけを霧に溶かす。
-        house = background("outside").convert_alpha()
-        for x in range(460):
-            alpha = max(0, round(255 * (x - 320) / 140))
-            house.fill((255, 255, 255, alpha), (x, 0, 1, 720),
-                       special_flags=pg.BLEND_RGBA_MULT)
-        sky.blit(house, (205, 0))
-        return sky
-
-    def _night(self, screen: pg.Surface, ms: int) -> None:
-        """夜景のズーム、風雨、霧と雷をタイトル文字の奥に描く。"""
-        seconds = ms / 1000
-        zoom = round(9 * (1 - math.cos(math.tau * seconds / 24)))
-        scene = pg.transform.scale(self.back, (1280 + 2 * zoom, 720 + zoom))
-        screen.blit(scene, (-zoom, -zoom // 2))
-        age = ms - self.flash_at
-        if age > 260:
-            self.flash_at = ms + self.rng.randint(4000, 12000)
-        elif age >= 0:
-            light = max(0, 1 - abs(age - 40) / 60, .54 - abs(age - 160) / 160)
-            screen.fill((int(41 * light), int(54 * light), int(69 * light)),
-                        special_flags=pg.BLEND_RGB_ADD)
-            if light > .28:
-                pg.draw.circle(screen, "#0a1017", (857, 476), 6)
-                pg.draw.ellipse(screen, "#0a1017", (848, 481, 18, 46))
-        drift = 118 * seconds - 80 * math.cos(math.tau * seconds / 6.8)
-        for x, y, speed in self.rain:
-            px = int((x + drift) % 1300) - 10
-            py = int((y + seconds * speed) % 780) - 30
-            near = speed > 600
-            pg.draw.line(screen, "#566878" if near else "#303e4b", (px, py),
-                         (px + (4 if near else 2), py + (21 if near else 9)))
-        offset = int(230 * math.sin(math.tau * seconds / 36))
-        screen.blit(self.fog, (100 + offset, 438), special_flags=pg.BLEND_RGB_ADD)
-        screen.blit(self.shade, (0, 0))
-        screen.blit(self.ui, (0, 0))
-
-    def run(self, screen: pg.Surface) -> bool:
-        """開始はEnter・Space・クリック。Mはタイトル曲だけを切り替える。"""
-        clock = pg.time.Clock()
-        muted = False
-        started = None
-        try:
-            while True:
-                clock.tick(60)
-                now = pg.time.get_ticks()
-                for event in pg.event.get():
-                    if event.type == pg.QUIT:
-                        return False
-                    if event.type == pg.KEYDOWN:
-                        if event.key == pg.K_ESCAPE:
-                            return False
-                        if event.key == pg.K_m and self.music:
-                            muted = not muted
-                            self.music.set_volume(0 if muted else 0.44)
-                    key = event.type == pg.KEYDOWN and event.key in (pg.K_RETURN, pg.K_SPACE)
-                    click = event.type == pg.MOUSEBUTTONDOWN and event.button == 1
-                    if key or click:
-                        if started is None:
-                            started = now
-                            if self.music:
-                                self.music.play(loops=-1, fade_ms=300)
-                        elif now - started >= 1500:
-                            return True
-                if started is None or now - started < 1500:
-                    screen.fill("#05070b")
-                    if started is None:
-                        self.gate.set_alpha(140 + int(115 * abs(math.sin(now * .002827))))
-                        screen.blit(self.gate, self.gate.get_rect(center=(640, 360)))
-                    pg.display.flip()
-                    continue
-                self._night(screen, now - started - 1500)
-                hover = self.start.collidepoint(pg.mouse.get_pos())
-                color = "#e5f5fc" if hover else "#92afc1"
-                pg.draw.line(screen, color, self.start.bottomleft, self.start.bottomright)
-                label(screen, "START    /    ENTER", (122, 482), color, 31)
-                sound = "OFF" if muted or not self.music else "ON"
-                label(screen, f"M   MUSIC {sound}       ESC   QUIT", (120, 572), "#8293a3", 21)
-                pg.display.flip()
-        finally:
-            if self.music:
-                self.music.fadeout(250)
-
-
 # 担当B　竹内（こうかとんの移動・追跡）
 # ===== B : KokatonAI ==========================================
 class KokatonAI:
@@ -651,10 +516,10 @@ class Investigation:
 
     def open_search(self, key: str, chasing: bool, hidden: bool) -> bool:
         """安全かつ調査対象のときに調査を許可する。"""
-        return key in ("0", "1", "2") and not chasing and not hidden
+        return key in ("0", "1") and not chasing and not hidden
 
     def pick_clue(self, key: str, frame: FrameInput) -> int | None:
-        """発見した桁の位置を0始まりで返し、未発見ならNoneを返す。"""
+        """解いた調査ID（0か1）を返し、未発見ならNoneを返す。"""
         button = pg.Rect(466, 356, 348, 61)
         if frame.action == "enter" or (frame.click and button.collidepoint(frame.click)):
             return int(key)
@@ -686,7 +551,7 @@ class ExitLock:
     def draw_keypad(self, screen: pg.Surface, typed: str, ready: bool) -> None:
         """出口の入力状況と再入力の案内を表示する。"""
         label(screen, "EXIT   /   CONNECTION TEST", (420, 280), MINT, 34)
-        text = "Enter   Test clear" if ready else "Collect 3 clues first"
+        text = "Enter   Test clear" if ready else "Solve both rooms first"
         label(screen, text, (460, 350))
         label(screen, "Esc   Back", (460, 400))
 
@@ -843,11 +708,12 @@ class Game:
                 self.apply_result("field")
             elif s.scene == "search":
                 clue = self.search.pick_clue(s.target, f)
-                if clue is not None:
+                if clue in CLUE_DIGITS:
                     if clue in s.found:
                         self.apply_result("field")
                     else:
-                        s.found.add(clue)
+                        # 調査0で先頭、調査1で残り2桁を開示。Dの桁管理を維持する。
+                        s.found.update(CLUE_DIGITS[clue])
                         extra = ("all_clues",) if len(s.found) == 3 else ()
                         self.transition(f"clue_{clue}", "field", *extra)
             else:
@@ -989,7 +855,7 @@ def preview_c(screen: pg.Surface) -> None:
         if frames is None:
             return
         for f in frames:
-            if f.action in ("1", "2", "3"):
+            if f.action in ("1", "2"):
                 key = str(int(f.action) - 1)
             elif f.action == "t":
                 chasing = not chasing
@@ -1001,14 +867,14 @@ def preview_c(screen: pg.Surface) -> None:
                 chasing = hidden = False
             elif search.open_search(key, chasing, hidden):
                 clue = search.pick_clue(key, f)
-                if clue is not None:
-                    found.add(clue)
+                if clue in CLUE_DIGITS:
+                    found.update(CLUE_DIGITS[clue])
         screen.fill("#0d171e")
         if search.open_search(key, chasing, hidden):
             search.draw_search(screen, key, int(key) in found)
         else:
             label(screen, "Search blocked", (540, 330), GOLD)
-        label(screen, f"C   /   1-3 Room    T Chase: {chasing}    H Hidden: {hidden}    R Reset    Esc Quit",
+        label(screen, f"C   /   1-2 Room    T Chase: {chasing}    H Hidden: {hidden}    R Reset    Esc Quit",
               (30, 22))
         label(screen, f"Found: {sorted(found)}", (998, 680), MINT)
         pg.display.flip()
@@ -1019,7 +885,7 @@ def preview_d(screen: pg.Surface) -> None:
     lock = ExitLock()
     clock = pg.time.Clock()
     code, typed, ok = "047", "", False
-    samples = {"empty": frozenset(), "partial": frozenset({0, 2}),
+    samples = {"empty": frozenset(), "partial": frozenset({0}),
                "all": frozenset({0, 1, 2})}
     found = samples["all"]
     while True:
@@ -1064,8 +930,6 @@ def main() -> None:
     if testing:
         self_test(screen)
         return
-    if not StartScreen().run(screen):
-        return
     game = Game()
     clock = pg.time.Clock()
     while True:
@@ -1079,7 +943,7 @@ def main() -> None:
 
 
 def self_test(screen: pg.Surface) -> None:
-    """3階層を実際の移動処理で歩き、取得・入力・再開まで検証する。"""
+    """2階層を実際の移動処理で歩き、取得・入力・再開まで検証する。"""
     g = Game()
     s = g.state
 
@@ -1139,13 +1003,12 @@ def self_test(screen: pg.Surface) -> None:
 
     collect("0")
     collect("0")
+    assert s.found == {0}
     stairs("U", 2)
     collect("1")
     stairs("D", 1)
-    stairs("D", 0)
-    collect("2")
+    assert "D" not in g.world.points
     assert s.found == {0, 1, 2}
-    stairs("U", 1)
     walk("X")
     send("use")
     send("enter")
