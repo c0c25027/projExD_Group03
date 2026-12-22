@@ -6,3 +6,5 @@ __pycache__/
 .env
 *.zip
 *.docx
+!docs/Aoitori_Plan.docx
+!docs/Aoitori_Development.docx

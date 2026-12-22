@@ -1,5 +1,7 @@
 # 青鳥（Group03）
 
+[実装仕様書・担当別の手順・Word版](docs/README.md) ｜ [結合試験と日程](docs/testing.md)
+
 ## 実行環境の必要条件
 
 * Python 3.13、pygame 2.6.1、ウィンドウを表示できる環境（WSL2の場合はWSLg）。
