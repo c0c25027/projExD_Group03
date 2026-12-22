@@ -1,4 +1,4 @@
-"""終バス（Group03）第5回共通ベース。起動は python last_bus.py。"""
+"""青鳥（Group03）第5回共通ベース。起動は python aoitori.py。"""
 import os
 import random
 import sys
@@ -220,11 +220,12 @@ class Investigation:
             return int(key)
         return None
 
-    def draw_search(self, screen: pg.Surface, key: str, known: str) -> None:
+    def draw_search(self, screen: pg.Surface, key: str, discovered: bool) -> None:
         """調査番号と仮の取得ボタンを表示する。"""
         label(screen, "TEST   /   INSPECT  0" + str(int(key)+1), (466, 284), GOLD, 34)
         pg.draw.rect(screen, "#244940", (466, 356, 348, 61), border_radius=7)
-        label(screen, "Register clue    [Enter]", (530, 376), MINT)
+        text = "Already found    [Enter]" if discovered else "Register clue    [Enter]"
+        label(screen, text, (530, 376), MINT)
         label(screen, "Esc   /   Back", (466, 445))
 
 
@@ -251,9 +252,10 @@ class ExitLock:
         if len(typed) == 3:
             label(screen, "Wrong code. Try again.", (460, 396), GOLD)
 
-    def step_keypad(self, action: str, typed: str, code: str,
+    def step_keypad(self, frame: FrameInput, typed: str, code: str,
                     found: frozenset[int]) -> tuple[str, bool]:
         """入力履歴と解錠の成否を返す。"""
+        action = frame.action
         if len(found) < 3:
             return "", False
         if action == "delete":
@@ -333,7 +335,7 @@ class Game:
                     self.apply_result("field")
             else:
                 s.typed, ok = self.lock.step_keypad(
-                    f.action, s.typed, s.code, frozenset(s.found)
+                    f, s.typed, s.code, frozenset(s.found)
                 )
                 if ok:
                     self.apply_result(self.story.step_story(s.scene, f.action, False, True))
@@ -389,13 +391,13 @@ class Game:
                     hint = "Lose the pursuer first"
             label(screen, hint, (40, 682), MINT, 25)
         elif s.scene == "search":
-            known = s.code[int(s.target)] if int(s.target) in s.found else "?"
-            self.search.draw_search(screen, s.target, known)
+            self.search.draw_search(screen, s.target, int(s.target) in s.found)
         else:
             self.lock.draw_keypad(screen, s.typed, len(s.found) == 3)
-        label(screen, "LAST BUS    /    GROUP 03", (40, 22), WHITE, 25)
+        label(screen, "AOITORI    /    GROUP 03", (40, 22), WHITE, 25)
         label(screen, "1 - 3   Clues       H   Hide       X   Exit", (460, 22), "#a3b4b9", 23)
-        self.lock.draw_code(screen, s.code, frozenset(s.found))
+        if s.scene != "search":
+            self.lock.draw_code(screen, s.code, frozenset(s.found))
 
 
 def read_input(dt: float, scene: str) -> list[FrameInput] | None:
@@ -403,7 +405,8 @@ def read_input(dt: float, scene: str) -> list[FrameInput] | None:
     commands = []
     actions = {pg.K_e: "use", pg.K_r: "restart", pg.K_m: "mute",
                pg.K_RETURN: "enter", pg.K_KP_ENTER: "enter",
-               pg.K_BACKSPACE: "delete", pg.K_ESCAPE: "back"}
+               pg.K_BACKSPACE: "delete", pg.K_ESCAPE: "back",
+               pg.K_F1: "empty", pg.K_F2: "partial", pg.K_F3: "all"}
     for event in pg.event.get():
         if event.type == pg.QUIT:
             return None
@@ -421,15 +424,90 @@ def read_input(dt: float, scene: str) -> list[FrameInput] | None:
     return commands
 
 
+def preview_c(screen: pg.Surface) -> None:
+    """C専用。地図・敵・暗証番号・物語を生成せずに各調査点を試す。"""
+    search = Investigation()
+    clock = pg.time.Clock()
+    key = "0"
+    found: set[int] = set()
+    chasing = hidden = False
+    while True:
+        frames = read_input(clock.tick(60) / 1000, "preview")
+        if frames is None:
+            return
+        for f in frames:
+            if f.action in ("1", "2", "3"):
+                key = str(int(f.action) - 1)
+            elif f.action == "t":
+                chasing = not chasing
+            elif f.action == "h":
+                hidden = not hidden
+            elif f.action == "restart":
+                search = Investigation()
+                found.clear()
+                chasing = hidden = False
+            elif search.open_search(key, chasing, hidden):
+                clue = search.pick_clue(key, f)
+                if clue is not None:
+                    found.add(clue)
+        screen.fill("#0d171e")
+        if search.open_search(key, chasing, hidden):
+            search.draw_search(screen, key, int(key) in found)
+        else:
+            label(screen, "Search blocked", (540, 330), GOLD)
+        label(screen, f"C   /   1-3 Room    T Chase: {chasing}    H Hidden: {hidden}    R Reset    Esc Quit",
+              (30, 22))
+        label(screen, f"Room ID: {key}     Found IDs: {sorted(found)}", (30, 675), MINT)
+        pg.display.flip()
+
+
+def preview_d(screen: pg.Surface) -> None:
+    """D専用。仮の発見済み集合を切り替えて入力画面を試す。"""
+    lock = ExitLock()
+    clock = pg.time.Clock()
+    code, typed, ok = "047", "", False
+    samples = {"empty": frozenset(), "partial": frozenset({0, 2}),
+               "all": frozenset({0, 1, 2})}
+    found = samples["all"]
+    while True:
+        frames = read_input(clock.tick(60) / 1000, "preview")
+        if frames is None:
+            return
+        for f in frames:
+            if f.action in samples:
+                found = samples[f.action]
+                typed, ok = "", False
+            elif f.action in ("restart", "n"):
+                code = "047" if f.action == "restart" else lock.make_code(random.Random())
+                typed, ok = "", False
+            elif not ok:
+                typed, ok = lock.step_keypad(f, typed, code, found)
+        screen.fill("#0d171e")
+        if ok:
+            label(screen, "UNLOCKED", (540, 320), MINT, 40)
+        else:
+            lock.draw_keypad(screen, typed, len(found) == 3)
+        lock.draw_code(screen, code, found)
+        label(screen, "D   /   F1 Empty    F2 Partial    F3 All    R 047    N Generate    Esc Quit",
+              (30, 22))
+        pg.display.flip()
+
+
 def main() -> None:
     """代表者専用。個人ブランチでは変更しない。"""
-    testing = "--self-test" in sys.argv
+    testing = "--self-test" in sys.argv and not {"--test-c", "--test-d"}.intersection(sys.argv)
     if testing:
         os.environ["SDL_VIDEODRIVER"] = "dummy"
     pg.display.init()
     pg.font.init()
     screen = pg.display.set_mode(SIZE)
-    pg.display.set_caption("Last Bus | Group 03")
+    pg.display.set_caption("青鳥 | AOITORI | Group 03")
+    if "--test-c" in sys.argv:
+        preview_c(screen)
+        return
+    if "--test-d" in sys.argv:
+        preview_d(screen)
+        return
     if testing:
         self_test(screen)
         return
