@@ -166,17 +166,99 @@ def draw_base(screen: pg.Surface, world: MapData) -> None:
 # 担当A　橘田（マップ・視界）
 # ===== A : CampusMap ==========================================
 class CampusMap:
-    """仮実装。マップ、暗幕、隠れる処理はこの中だけで変更する。"""
+    """図書館棟前から4階へ。階段部分を入口の2マスに縮約する。"""
+
+    ROWS = (
+        "################################",
+        "#.........#..........#.........#",
+        "#..==.==..#....==....#..==.==..#",
+        "#.........#..==..==..#.........#",
+        "#..==.==...........=....==.2=..#",
+        "#...........=..................#",
+        "#..==.==..#..==..==..#..==.==..#",
+        "#.........#....1=....#.........#",
+        "###..######..........#####..####",
+        "#..H.................==0=......#",
+        "#......G....................X..#",
+        "##################..############",
+        "#..............................#",
+        "#.S............................#",
+        "################################",
+    )
+    ENTRANCE_ROW = 11
 
     def build_map(self) -> MapData:
-        """歩行・調査・出現位置を定義した地図を返す。"""
-        return base_map()
+        """背景と当たり判定を同じ文字列から作る。"""
+        return base_map(self.ROWS)
 
     def draw_field(self, screen: pg.Surface, world: MapData,
                    pos: pg.Vector2, layer: str) -> None:
-        """人物の前後に床と暗幕を別々に描く。"""
-        if layer == "floor":
-            draw_base(screen, world)
+        """入口を通るまで館内を隠し、明るい窓で進行方向を示す。"""
+        if layer != "floor":
+            return
+        outside = pos.y >= cell(0, self.ENTRANCE_ROW).bottom
+        for y, row in enumerate(world.rows):
+            if outside and y < self.ENTRANCE_ROW:
+                continue
+            for x, symbol in enumerate(row):
+                rect = cell(x, y)
+                color = "#303941" if y <= self.ENTRANCE_ROW else "#202932"
+                screen.fill(color, rect)
+                pg.draw.rect(screen, "#283138", rect, 1)
+                if symbol == "#":
+                    screen.fill("#111921", rect)
+                    screen.fill("#536069", (rect.x, rect.y, TILE, 4))
+                elif symbol == "=":
+                    self._furniture(screen, rect, 12 <= x <= 19 or x < 10)
+                elif symbol in "012HX":
+                    ink = GOLD if symbol in "012" else MINT
+                    pg.draw.rect(screen, "#101820", rect)
+                    pg.draw.rect(screen, ink, rect.inflate(-4, -4), 2, 5)
+                    mark = {"0": "1", "1": "2", "2": "3"}.get(symbol, symbol)
+                    label(screen, mark, (rect.x + 13, rect.y + 11), ink, 28)
+
+        if outside:
+            self._outside(screen)
+        else:
+            for x, name in [(56, "STACKS"), (480, "CROSSING CIRCLE"),
+                            (900, "READING ROOM")]:
+                label(screen, name, (x, 73), WHITE, 21)
+            label(screen, "DESK", (845, 411), GOLD, 18)
+            label(screen, "EXIT", (1150, 511), MINT, 18)
+        label(screen, "BUS STOP   /   LAST BUS DEPARTED", (50, 511), WHITE, 19)
+        label(screen, "LIBRARY  >", (595, 511), GOLD, 20)
+        for x in (18, 19):
+            step = cell(x, self.ENTRANCE_ROW)
+            screen.fill("#887859", step)
+            for dy in range(0, TILE, 10):
+                screen.fill(GOLD, (step.x, step.y + dy, TILE, 2))
+
+    @staticmethod
+    def _furniture(screen: pg.Surface, rect: pg.Rect, shelf: bool) -> None:
+        """書架の背表紙と閲覧机を描き分ける。"""
+        x, y = rect.topleft
+        screen.fill("#151a20", rect)
+        screen.fill("#756351", rect.inflate(-2, -6))
+        if shelf:
+            for i, color in enumerate(("#393d49", "#956756", "#506366", "#a6987e")):
+                screen.fill(color, (x + 3 + i * 9, y + 7, 7, 23))
+        else:
+            screen.fill("#c8bfa9", (x + 7, y + 9, 14, 18))
+            screen.fill("#413c37", (x + 24, y + 10, 9, 5))
+
+    @staticmethod
+    def _outside(screen: pg.Surface) -> None:
+        """閉館後の窓だけに灯りが残る導入。"""
+        screen.fill("#0c121a", (0, 60, SIZE[0], 440))
+        label(screen, "HACHIOJI   /   AFTER HOURS", (66, 130), "#95a5b2", 22)
+        label(screen, "The library is closed. Why are the lights on?",
+              (64, 165), WHITE, 38)
+        for x in range(0, SIZE[0], 80):
+            lit = x in (720, 800)
+            screen.fill("#423d34" if lit else "#17212b", (x, 290, 78, 204))
+            screen.fill(GOLD if lit else "#293743", (x + 6, 299, 66, 132))
+            screen.fill("#121b23", (x + 37, 299, 4, 132))
+        label(screen, "LIBRARY   /   4F", (695, 452), WHITE, 24)
 
     def toggle_hide(self, key: str, pressed: bool, hidden: bool) -> bool:
         """隠れ場所で操作した場合だけ状態を反転する。"""
