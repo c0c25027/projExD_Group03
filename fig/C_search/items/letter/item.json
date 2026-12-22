@@ -1,0 +1,22 @@
+{
+  "image": "paper.png",
+  "scene": "broken",
+  "rect": [
+    669,
+    353,
+    210,
+    140
+  ],
+  "ja": [
+    "戸を叩く順を、忘れるな。",
+    "いちばん大きな手が、先に戸を叩いた。",
+    "次に、いちばん小さな手が続いた。",
+    "残った手が、最後に戸を開けた。"
+  ],
+  "en": [
+    "Remember how we knocked.",
+    "The largest hand knocked first.",
+    "The smallest hand followed.",
+    "The remaining hand opened the door."
+  ]
+}
