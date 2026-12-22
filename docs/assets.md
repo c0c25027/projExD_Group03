@@ -27,4 +27,4 @@ Eが pg.mixer の初期化、音源選択、ループ、音量、消音、デバ
 
 ## イベント素材
 
-Eの画像は `fig/E_story/cutscenes/イベント名/`、音声は `sound/E_story/cutscenes/イベント名/`。イベント名は intro、first_encounter、basement、clue_0、clue_1、clue_2、ending、capture。フォルダだけでは再生されない。[登録方法と復帰先](E-story.md)を確認する。
+Eの画像は `fig/E_story/cutscenes/イベント名/`、音声は `sound/E_story/cutscenes/イベント名/`。[対応イベントと追加方法](cutscenes.md)を確認する。
