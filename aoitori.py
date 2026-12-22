@@ -1,4 +1,5 @@
 """青鳥（Group03）第5回共通ベース。起動は python aoitori.py。"""
+import math
 import os
 import random
 import sys
@@ -461,17 +462,35 @@ class StartScreen:
     """橘田担当。開始前だけ動作し、終了時に音源を解放する。"""
 
     def __init__(self) -> None:
-        self.back = pg.transform.grayscale(background("outside"))
-        self.back.fill((76, 104, 140), special_flags=pg.BLEND_RGB_MULT)
-        veil = pg.Surface(SIZE)
-        veil.fill((17, 21, 28))
-        CampusMap._light(veil, CampusMap._glow(610, (160, 174, 194)), (900, 308))
-        self.back.blit(veil, (0, 0), special_flags=pg.BLEND_RGB_MULT)
+        try:
+            source = pg.image.load("fig/A_map/background.webp").convert()
+        except (pg.error, OSError):
+            source = background("campusnight")
+        scale = max(1280 / source.get_width(), 720 / source.get_height())
+        full = pg.transform.smoothscale(source, (round(source.get_width() * scale),
+                                                  round(source.get_height() * scale)))
+        crop = pg.Rect(0, 0, *SIZE)
+        crop.center = full.get_rect().center
+        self.back = full.subsurface(crop).copy()
+        self.back.fill((165, 191, 218), special_flags=pg.BLEND_RGB_MULT)
+        self.shade = pg.Surface(SIZE, pg.SRCALPHA)
+        for x in range(1280):
+            alpha = int(24 + 193 * max(0, 1 - x / 560))
+            pg.draw.line(self.shade, (2, 6, 10, alpha), (x, 0), (x, 719))
+        self.rng = random.Random()
+        self.rain = [(self.rng.randrange(1280), self.rng.randrange(780),
+                      self.rng.randint(370, 560) if i < 150 else self.rng.randint(740, 940))
+                     for i in range(202)]
+        self.fog = CampusMap._glow(140, (10, 13, 16))
+        self.fog = pg.transform.smoothscale(self.fog, (1120, 190))
+        self.flash_at = self.rng.randint(4000, 12000)
+        self.gate = pg.font.Font(None, 32).render("Press ENTER", True, "#c8d8f0")
+        self.ui = pg.Surface(SIZE, pg.SRCALPHA)
         font = japanese_font(114)
         title = font.render("青 鳥", True, "#d2e5ef") if font else (
             pg.font.Font(None, 106).render("AOITORI", True, "#d2e5ef"))
-        self.back.blit(title, (110, 187))
-        label(self.back, "A  O  I  T  O  R  I   /   03" if font else "GROUP  03",
+        self.ui.blit(title, (110, 187))
+        label(self.ui, "A  O  I  T  O  R  I   /   03" if font else "GROUP  03",
               (118, 158), "#849dae", 22)
         self.start = pg.Rect(118, 464, 278, 58)
         self.music = None
@@ -483,35 +502,69 @@ class StartScreen:
         except (OSError, pg.error):
             pass
 
+    def _night(self, screen: pg.Surface, ms: int) -> None:
+        """夜景のズーム、風雨、霧と雷をタイトル文字の奥に描く。"""
+        seconds = ms / 1000
+        zoom = round(9 * (1 - math.cos(math.tau * seconds / 24)))
+        scene = pg.transform.scale(self.back, (1280 + 2 * zoom, 720 + zoom))
+        screen.blit(scene, (-zoom, -zoom // 2))
+        age = ms - self.flash_at
+        if age > 260:
+            self.flash_at = ms + self.rng.randint(4000, 12000)
+        elif age >= 0:
+            light = max(0, 1 - abs(age - 40) / 60, .54 - abs(age - 160) / 160)
+            screen.fill((int(41 * light), int(54 * light), int(69 * light)),
+                        special_flags=pg.BLEND_RGB_ADD)
+            if light > .28:
+                pg.draw.circle(screen, "#0a1017", (857, 476), 6)
+                pg.draw.ellipse(screen, "#0a1017", (848, 481, 18, 46))
+        drift = 118 * seconds - 80 * math.cos(math.tau * seconds / 6.8)
+        for x, y, speed in self.rain:
+            px = int((x + drift) % 1300) - 10
+            py = int((y + seconds * speed) % 780) - 30
+            near = speed > 600
+            pg.draw.line(screen, "#566878" if near else "#303e4b", (px, py),
+                         (px + (4 if near else 2), py + (21 if near else 9)))
+        offset = int(230 * math.sin(math.tau * seconds / 36))
+        screen.blit(self.fog, (100 + offset, 438), special_flags=pg.BLEND_RGB_ADD)
+        screen.blit(self.shade, (0, 0))
+        screen.blit(self.ui, (0, 0))
+
     def run(self, screen: pg.Surface) -> bool:
         """開始はEnter・Space・クリック。Mはタイトル曲だけを切り替える。"""
         clock = pg.time.Clock()
         muted = False
-        if self.music:
-            self.music.play(loops=-1)
+        started = None
         try:
             while True:
                 clock.tick(60)
+                now = pg.time.get_ticks()
                 for event in pg.event.get():
                     if event.type == pg.QUIT:
                         return False
                     if event.type == pg.KEYDOWN:
                         if event.key == pg.K_ESCAPE:
                             return False
-                        if event.key in (pg.K_RETURN, pg.K_SPACE):
-                            return True
                         if event.key == pg.K_m and self.music:
                             muted = not muted
                             self.music.set_volume(0 if muted else 0.44)
-                    if (event.type == pg.MOUSEBUTTONDOWN and event.button == 1
-                            and self.start.collidepoint(event.pos)):
-                        return True
-                screen.blit(self.back, (0, 0))
-                now = pg.time.get_ticks()
-                for i in range(38):
-                    x = (i * 283 + now // (27 + i)) % SIZE[0]
-                    y = (i * 113 - now // (43 + i)) % SIZE[1]
-                    pg.draw.circle(screen, "#537182", (x, y), 1)
+                    key = event.type == pg.KEYDOWN and event.key in (pg.K_RETURN, pg.K_SPACE)
+                    click = event.type == pg.MOUSEBUTTONDOWN and event.button == 1
+                    if key or click:
+                        if started is None:
+                            started = now
+                            if self.music:
+                                self.music.play(loops=-1, fade_ms=300)
+                        elif now - started >= 1500:
+                            return True
+                if started is None or now - started < 1500:
+                    screen.fill("#05070b")
+                    if started is None:
+                        self.gate.set_alpha(140 + int(115 * abs(math.sin(now * .002827))))
+                        screen.blit(self.gate, self.gate.get_rect(center=(640, 360)))
+                    pg.display.flip()
+                    continue
+                self._night(screen, now - started - 1500)
                 hover = self.start.collidepoint(pg.mouse.get_pos())
                 color = "#e5f5fc" if hover else "#92afc1"
                 pg.draw.line(screen, color, self.start.bottomleft, self.start.bottomright)
@@ -521,7 +574,7 @@ class StartScreen:
                 pg.display.flip()
         finally:
             if self.music:
-                self.music.stop()
+                self.music.fadeout(250)
 
 
 # 担当B　竹内（こうかとんの移動・追跡）
