@@ -228,31 +228,31 @@ class CampusMap:
     FLOORS = {
         0: (
             "################################",
-            "#.k.2..#....g#....#.....#......#",
-            "#............#....#.....#......#",
-            "#......#..####....#..k.........#",
-            "#......#.....#....#.....#......#",
-            "###.#####.#####.######.####.####",
-            "#l...####........#####.......###",
-            "#.........#............G.......#",
-            "#...........####.......####....#",
-            "#####.#####.####.###.########.##",
-            "#......#.....#...l#.....#...U..#",
-            "#......#.....#....####..#......#",
-            "#.H....#.....#..........#......#",
-            "#......#.....#.S..#.....#..g...#",
+            "##############....##############",
+            "##############.U..##############",
+            "#######!######.S..##############",
+            "##############....!#############",
+            "#####!###!####+#++###!#######!##",
+            "#.......l......................#",
+            "#..............................#",
+            "#.............................l#",
+            "#+#+########!#!#####+#+####+#+##",
+            "#.1....############....H#......#",
+            "#......######!#####.....+......#",
+            "#......############.....#...Gk.#",
+            "#......############.....#......#",
             "################################",
         ),
         1: (
             "################################",
             "#d.....#######....##############",
-            "#.....0#######.U..##############",
-            "#rrr...#######....!#############",
+            "#.....0#######.D..##############",
+            "#......#######....!#############",
             "#......#######....##############",
             "#+##+######!###+++##!#######!###",
-            "#...........rrr........rrrr...l#",
-            "#.....r..............G..r......#",
-            "#l..rrrrr........rrrr..........#",
+            "#.............................l#",
+            "#....................G.........#",
+            "#l.............................#",
             "##+###+###!####+++####!###!#####",
             "#......#######....##############",
             "#H.....#######....##############",
@@ -260,38 +260,18 @@ class CampusMap:
             "#......#######.X..##############",
             "################################",
         ),
-        2: (
-            "################################",
-            "##############....##############",
-            "##############.D..##############",
-            "#######!######.S..##############",
-            "##############....!#############",
-            "#####!###!####+#++###!#######!##",
-            "#rrrr...l....rrr.......rrrrr...#",
-            "#..........r.............r.....#",
-            "#.....rrrrr.......rr..........l#",
-            "#+#+########!#!#####+#+####+#+##",
-            "#.1....############....H#......#",
-            "#......######!#####.....+......#",
-            "#...rrr############.....#...Gk.#",
-            "#......############.....#......#",
-            "################################",
-        ),
     }
     # 記号とタイルシートの番号。家具は共通マップへ渡すときに障害物にする。
     FURNITURE = {"d": 8, "b": 9, "k": 11, "c": 12, "p": 14, "t": 15,
                  "v": 16, "m": 17, "a": 19, "l": 21, "f": 23, "g": 29}
     OBJECTS = {"0": 8, "1": 23, "2": 18, "H": 10, "X": 22, "U": 24, "D": 25}
-    ROOMS = (
-        ("POWER", "STORAGE", "PUMPS", "TANK", "CELLAR", "BOILER", "DUCT", "STAIRS"),
-        ("OFFICE", "STUDY", "PARLOR", "SALON", "TEA ROOM", "DINING", "PANTRY", "STAIRS"),
-        ("STACKS", "LAB", "WARD", "STORE", "ARCHIVE", "FILES", "CLOSET", "ATTIC"),
-    )
+    ROOMS = {
+        1: {0: "OFFICE", 2: "STAIRS", 5: "CLOAKROOM", 7: "ENTRANCE"},
+        0: {2: "STAIRS", 5: "WASHITSU", 8: "STORE", 9: "ZASHIKI"},
+    }
 
     def __init__(self) -> None:
         sheet = pg.image.load("fig/A_map/manor.png").convert_alpha()
-        self.plank = pg.transform.scale(sheet.subsurface((0, 0, 20, 20)), (TILE, TILE))
-        self.plank = pg.transform.grayscale(self.plank)
         self.closed_locker = pg.transform.scale(
             sheet.subsurface((40, 60, 20, 20)), (TILE, TILE))
         self.beam = self._glow(210, (125, 143, 162))
@@ -322,9 +302,7 @@ class CampusMap:
     def _room(self, zone: int) -> str:
         if zone == 10:
             return "CORRIDOR"
-        if zone in (2, 7):
-            return "ENTRANCE" if self.floor == 1 and zone == 7 else "LANDING"
-        return self.ROOMS[self.floor][zone - (zone > 2) - (zone > 7)]
+        return self.ROOMS[self.floor][zone]
 
     def build_map(self, floor: int = 1) -> MapData:
         """描画と衝突に同じ配置を使用し、Bには従来の記号だけを渡す。"""
@@ -342,7 +320,7 @@ class CampusMap:
 
     def _enter(self, zone: int) -> None:
         """境界を越えた時だけ現在の部屋か廊下のPNGを読み込む。"""
-        folder = ("B1", "1F", "2F")[self.floor]
+        folder = ("B1", "1F")[self.floor]
         if zone == 10:
             name = "corridor"
             self.area = pg.Rect(0, 60 + 5 * TILE, 32 * TILE, 5 * TILE)
@@ -390,8 +368,8 @@ class CampusMap:
                     self.base.fill("#0b1720", door)
                     pg.draw.rect(self.base, "#a1decf", door, 2)
                     dest = self._zone(x, 4 if y == 5 else 10)
-                    marks = {1: {0: "1", 2: "UP", 5: "H", 7: "X"},
-                             2: {2: "DN", 5: "2", 8: "H", 9: ">>"}}
+                    marks = {1: {0: "1", 2: "DN", 5: "H", 7: "X"},
+                             0: {2: "UP", 5: "2", 8: "H", 9: ">>"}}
                     tag = marks[self.floor].get(dest, "<>") if y in (5, 9) else "<>"
                     label(self.base, tag, (rect.x + 8, rect.y + 12), MINT, 20)
 
@@ -401,10 +379,7 @@ class CampusMap:
         wear = pg.Surface(SIZE, pg.SRCALPHA)
         for y, row in enumerate(layout):
             for x, ch in enumerate(row):
-                # r は元の背景画像にある壁を床へ置き換えた通行マス。
-                if ch == "r":
-                    self.base.blit(self.plank, cell(x, y))
-                if ch not in ".SGr":
+                if ch not in ".SG":
                     continue
                 rect = cell(x, y)
                 if layout[y - 1][x] == "#":
@@ -448,7 +423,7 @@ class CampusMap:
             self.next_flicker = now + self.rng.randint(1700, 4700)
         center = body(pos).center
         # 暗順応した目に部屋全体の輪郭と出入口が見える程度に残す。
-        level = (58, 79, 68)[self.floor] + (self.zone % 3) * 5
+        level = (67, 79)[self.floor] + (self.zone % 3) * 5
         self.mask.fill((level, level + 7, level + 16), self.area)
         if self.unsteady and now < self.flicker_until:
             self._light(self.mask, self.dim, self.unsteady[self.bad_lamp])
@@ -674,7 +649,7 @@ class Game:
         s.pos = pg.Vector2(self.world.points[stair].center) + (0, TILE)
         s.enemy = self.world.enemy_spawn
         s.hidden = s.chasing = False
-        self.alert = self.alert or floor == 2
+        self.alert = self.alert or floor == 0
         self.story.play_cue("arrival", self.muted)
         destination = self.story.step_story("field", "arrival", False, False)
         events = [f"travel_{previous}_{floor}", f"floor_{floor}"]
@@ -768,8 +743,6 @@ class Game:
         if f.action != "use" or not key:
             return
         if key in ("U", "D") and not s.hidden:
-            if key == "D" and self.floor == 1 and not self.alert:
-                return
             self.travel(self.floor + (1 if key == "U" else -1))
         elif key == "H":
             was_hidden = s.hidden
@@ -805,8 +778,6 @@ class Game:
             hint = "WASD / Arrows   Move       E   Use       R   Restart       Esc   Quit"
             if key in ("U", "D"):
                 hint = "E   Upstairs" if key == "U" else "E   Downstairs"
-                if key == "D" and self.floor == 1 and not self.alert:
-                    hint = "Locked    /    Visit the laboratory upstairs first"
             elif key == "H":
                 hint = "E   Leave" if s.hidden else "E   Hide spot"
             elif key:
@@ -819,7 +790,7 @@ class Game:
         else:
             self.lock.draw_keypad(screen, s.typed, len(s.found) == 3)
         label(screen, "AOITORI    /    GROUP 03", (40, 22), WHITE, 25)
-        label(screen, ("B1", "1F", "2F")[self.floor] + "    UP / DN   Stairs    H   Hide    X   Exit", (460, 22), "#a3b4b9", 23)
+        label(screen, ("B1", "1F")[self.floor] + "    UP / DN   Stairs    H   Hide    X   Exit", (460, 22), "#a3b4b9", 23)
         if s.scene != "search":
             self.lock.draw_code(screen, s.code, frozenset(s.found))
 
@@ -1009,10 +980,10 @@ def self_test(screen: pg.Surface) -> None:
     collect("0")
     collect("0")
     assert s.found == {0}
-    stairs("U", 2)
+    stairs("D", 0)
     collect("1")
-    stairs("D", 1)
-    assert "D" not in g.world.points
+    stairs("U", 1)
+    assert "U" not in g.world.points
     assert s.found == {0, 1, 2}
     walk("X")
     send("use")
@@ -1021,17 +992,17 @@ def self_test(screen: pg.Surface) -> None:
     send("restart")
     assert not g.state.found and g.state.scene == "field" and g.floor == 1
     # テスト用インスタンスだけにダミーの長さを設定。映像素材は不要。
-    g.story.CUTSCENES = {"floor_2": 1.0, "first_encounter": 2.0, "ending": 1.0,
-                         "travel_2_1": 1.0, "intro": 1.0, "manor_entry": 1.0}
-    g.story.REPEAT = frozenset({"travel_2_1"})
+    g.story.CUTSCENES = {"floor_0": 1.0, "first_encounter": 2.0, "ending": 1.0,
+                         "travel_0_1": 1.0, "intro": 1.0, "manor_entry": 1.0}
+    g.story.REPEAT = frozenset({"travel_0_1"})
     g.seen_events.clear()
     g.transition("intro", "field", "manor_entry")
     assert g.state.scene == "movie/intro"
     send("enter")
     assert g.state.scene == "movie/manor_entry"
     send("enter")
-    g.travel(2)
-    assert g.state.scene == "movie/floor_2"
+    g.travel(0)
+    assert g.state.scene == "movie/floor_0"
     send("enter")
     assert g.state.scene == "movie/first_encounter"
     before = g.state.pos.copy(), g.state.enemy
@@ -1041,9 +1012,9 @@ def self_test(screen: pg.Surface) -> None:
     assert g.state.scene == "field"
     for _ in range(2):
         g.travel(1)
-        assert g.state.scene == "movie/travel_2_1"
+        assert g.state.scene == "movie/travel_0_1"
         send("enter")
-        g.travel(2)
+        g.travel(0)
         assert g.state.scene == "field"
     g.story.CUTSCENES["test_zone"] = 1.0
     g.story.REPEAT = frozenset({"test_zone"})
