@@ -1,0 +1,50 @@
+name: Check Pygame base
+on:
+  push:
+    branches: [ex5/common-base]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    env:
+      SDL_VIDEODRIVER: dummy
+      SDL_AUDIODRIVER: dummy
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.12'
+      - run: python -m pip install pygame==2.6.1
+      - name: Check movement, routes and rendering
+        run: |
+          python - <<'PY'
+          import pygame as pg
+          import kokaton_house as game
+          pg.display.init()
+          pg.font.init()
+          screen = pg.display.set_mode(game.SIZE)
+          font = pg.font.Font(None, 28)
+          for number in game.FLOORS:
+              floor = game.Floor(number)
+              seen = {game.START}
+              queue = [game.START]
+              for x, y in queue:
+                  for pos in ((x+1,y),(x-1,y),(x,y+1),(x,y-1)):
+                      if pos in floor.cells and pos not in seen:
+                          seen.add(pos)
+                          queue.append(pos)
+              assert game.EXIT in seen and seen == floor.cells
+              player = game.Player()
+              for _ in range(20):
+                  player.move(pg.Vector2(-1,0), 0.05, floor)
+              assert 40 <= player.rect.left < 50
+              floor.draw(screen, font)
+              player.draw(screen)
+              pg.display.flip()
+          pg.event.post(pg.event.Event(pg.QUIT))
+          game.main()
+          pg.quit()
+          PY
