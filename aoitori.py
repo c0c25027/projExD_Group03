@@ -222,82 +222,214 @@ class PlayerSprite:
 # 担当A　橘田（マップ・視界）
 # ===== A : CampusMap ==========================================
 class CampusMap:
-    """謎の館。0は地下、1は玄関、2は資料室と研究室。"""
+    """館の地形、タイル描画、照明とロッカーを担当する。"""
 
     FLOORS = {
         0: (
             "################################",
-            "#.........#..........#.........#",
-            "#.H.......#..........#.........#",
-            "#..2......#..........#...===...#",
-            "#..............................#",
-            "#.....===....===...............#",
-            "#.........#..........#.........#",
-            "####..#########..#########..####",
-            "#.........#..........#.........#",
-            "#....===..#..........#......U..#",
-            "#.................===..........#",
-            "#.......................G......#",
-            "#.........#...S......#....===..#",
-            "#.........#..........#.........#",
+            "#l..2..g.#kk..l....gk.#l..gg.k.#",
+            "#........#............#........#",
+            "#.gg.....#..kk...........kk....#",
+            "#.....k..........kkk..........g#",
+            "#..........g..........#........#",
+            "#k.......#...........l####..####",
+            "###..########..###..###l.......#",
+            "#k....H..#............#........#",
+            "#............k...k..........U..#",
+            "#...kkk........................#",
+            "#........#....g..g....#.G......#",
+            "#l.......#............#...kk...#",
+            "#.....gg.#la...S...kk.#.......l#",
             "################################",
         ),
         1: (
             "################################",
-            "#.........#..........#.........#",
-            "#.H..0....#.....U....#.........#",
-            "#.........#..........#...===...#",
-            "#..............................#",
-            "#.....===....===...............#",
-            "#.........#..........#.........#",
-            "####..#########..#########..####",
-            "#.........#..........#.........#",
-            "#....===..#..........#......D..#",
-            "#.................===..........#",
-            "#.......................G......#",
-            "#.........#...S......#....===..#",
-            "#.........#....X.....#.........#",
+            "#bba..0d..l#pt....tp#l..bb..tdp#",
+            "#..........#...U....#..........#",
+            "#.d..c.....#..........c........#",
+            "#......ba...............ctc..p.#",
+            "#p...........c....c.#..........#",
+            "#........l.#....l...#a.......l.#",
+            "####..######..rrr...######..####",
+            "#H.f...pp..#..rrr...#.k..l.....#",
+            "#..........#..rrr...........D..#",
+            "#...ctc.....p.rrr..p...........#",
+            "#........t....rrr...#.G..kk....#",
+            "#..........#..rSr...#..........#",
+            "#.bb...da.l#l..X...l#..ap....kk#",
             "################################",
         ),
         2: (
             "################################",
-            "#.........#..........#.........#",
-            "#.H.......#.....D....#.........#",
-            "#.........#..........#...===...#",
-            "#..............................#",
-            "#.....===....===...............#",
-            "#.........#..........#.........#",
-            "####..#########..#########..####",
-            "#.........#..........#.........#",
-            "#....===..#..........#.........#",
-            "#.................===..........#",
-            "#...1...................G......#",
-            "#.........#...S......#....===..#",
-            "#.........#..........#.........#",
+            "#bblba...bbbl#p...l#.mvm..vm.l.#",
+            "#............#.D...............#",
+            "#.aa..tt..bb.#........vv.......#",
+            "#..................#......mvv..#",
+            "#.bb..aa........rr.#l........p.#",
+            "#........bb..#..rr.#...........#",
+            "#l...........#..rr.####..####..#",
+            "####..###..###..rr.#H.......k..#",
+            "#l..1f.......#..rr.............#",
+            "#.....................kk..m....#",
+            "#.....tt.........l.#........G..#",
+            "#.........p..#.....#...........#",
+            "#aa...l..aa..#.S...#.la..bb..k.#",
             "################################",
         ),
     }
+    # 記号とタイルシートの番号。家具は共通マップへ渡すときに障害物にする。
+    FURNITURE = {"d": 8, "b": 9, "k": 11, "c": 12, "p": 14, "t": 15,
+                 "v": 16, "m": 17, "a": 19, "l": 21, "f": 23, "g": 29}
+    OBJECTS = {"0": 8, "1": 23, "2": 18, "H": 10, "X": 22, "U": 24, "D": 25}
+    # 各階の左右の間仕切りと、北西・中央・北東・南西・中央・南東の部屋名と光量。
+    DIVIDERS = ((9, 22), (11, 20), (13, 19))
+    ROOMS = (
+        (("POWER", 49), ("STORAGE", 67), ("PUMPS", 52),
+         ("CELLAR", 43), ("BOILER", 60), ("STAIRS", 76)),
+        (("OFFICE", 88), ("FOYER", 107), ("PARLOR", 86),
+         ("TEA ROOM", 74), ("ENTRANCE", 106), ("PANTRY", 61)),
+        (("STACKS", 62), ("GALLERY", 87), ("LAB", 82),
+         ("ARCHIVE", 73), ("GALLERY", 85), ("STORE", 55)),
+    )
+
+    def __init__(self) -> None:
+        sheet = pg.image.load("fig/A_map/manor.png").convert_alpha()
+        self.tiles = [pg.transform.scale(
+            sheet.subsurface((i % 8 * 20, i // 8 * 20, 20, 20)), (TILE, TILE))
+            for i in range(32)]
+        self.beam = self._glow(210, (226, 223, 210))
+        self.lamp = self._glow(124, (127, 91, 49))
+        self.dim = self._glow(87, (49, 33, 21))
+        self.shadow = pg.Surface((TILE, TILE), pg.SRCALPHA)
+        self.shadow.fill((7, 4, 10, 100))
+        self.mask = pg.Surface(SIZE)
+        self.rng = random.Random()
+        self.floor = 1
+        self.hidden = False
+
+    @staticmethod
+    def _glow(radius: int, color: tuple[int, int, int]) -> pg.Surface:
+        """低解像度で同心円を描いて拡大し、光の縁を滑らかにする。"""
+        glow = pg.Surface((129, 129))
+        for distance in range(64, -1, -1):
+            weight = (1 - (distance / 64) ** 2) ** 2
+            shade = tuple(round(channel * weight) for channel in color)
+            pg.draw.circle(glow, shade, (64, 64), max(1, distance))
+        return pg.transform.smoothscale(glow, (radius * 2, radius * 2))
+
+    def _room(self, x: int, y: int) -> tuple[str, int]:
+        """タイル座標に対応する部屋名と環境光を返す。"""
+        left, right = self.DIVIDERS[self.floor]
+        col = 0 if x < left else 2 if x > right else 1
+        split = 8 if self.floor == 2 and col == 0 else 6 if self.floor == 0 and col == 2 else 7
+        return self.ROOMS[self.floor][col + (3 if y > split else 0)]
 
     def build_map(self, floor: int = 1) -> MapData:
-        """調査地点と地形を同じデータで管理する。"""
+        """描画と衝突に同じ配置を使用し、Bには従来の記号だけを渡す。"""
         self.floor = floor
-        return base_map(self.FLOORS[floor])
+        self.hidden = False
+        layout = self.FLOORS[floor]
+        symbols = {char: "=" for char in self.FURNITURE}
+        symbols["r"] = "."
+        table = str.maketrans(symbols)
+        world = base_map(tuple(row.translate(table) for row in layout))
+        self._prepare(layout)
+        return world
+
+    def _prepare(self, layout: tuple[str, ...]) -> None:
+        """階に入った時だけ床・家具・固定照明を合成する。"""
+        self.base = pg.Surface(SIZE)
+        self.ambient = pg.Surface(SIZE)
+        self.base.fill("#0d171e")
+        self.ambient.fill("white")
+        props = []
+        lamps = []
+        for y, row in enumerate(layout):
+            for x, ch in enumerate(row):
+                rect = cell(x, y)
+                room, level = self._room(x, y)
+                self.ambient.fill((level, level+4, level+14), rect)
+                tile = 2 if self.floor == 0 or room == "LAB" else (x + y) % 2
+                if room in ("ARCHIVE", "TEA ROOM"):
+                    tile = 3
+                if ch == "r" or (ch == "S" and self.floor == 1):
+                    tile = 6
+                if ch == "#":
+                    tile = self._wall(x, y)
+                self.base.blit(self.tiles[tile], rect)
+                if ch == "l":
+                    lamps.append(rect.center)
+                if ch in self.FURNITURE or ch in self.OBJECTS or ch == "#":
+                    props.append((ch, rect))
+        for ch, rect in props:
+            self.base.blit(self.shadow, rect.move(4, 6))
+        for ch, rect in props:
+            if ch != "#":
+                number = self.OBJECTS[ch] if ch in self.OBJECTS else self.FURNITURE[ch]
+                self.base.blit(self.tiles[number], rect)
+        self.unsteady = lamps[::3]
+        for center in lamps:
+            if center not in self.unsteady:
+                self._light(self.ambient, self.lamp, center)
+        self.flicker_until = 0
+        self.next_flicker = pg.time.get_ticks() + self.rng.randint(1300, 3200)
+        self.bad_lamp = 0
+
+    def _wall(self, x: int, y: int) -> int:
+        """地階は配管と石壁、上階は木壁・障子・窓・額縁を組み合わせる。"""
+        if self.floor == 0:
+            return 31 if x % 7 == 1 else 5
+        if y == 0 and x in (3, 7, 14, 17, 24, 28):
+            return 27
+        if y in (7, 8) and 0 < x < 10:
+            return 7
+        if y == 0 and x in (10, 20):
+            return 28
+        if (x, y) in ((5, 14), (26, 14)):
+            return 30
+        return 4
+
+    @staticmethod
+    def _light(target: pg.Surface, glow: pg.Surface, center: tuple[int, int]) -> None:
+        target.blit(glow, glow.get_rect(center=center), special_flags=pg.BLEND_RGB_ADD)
 
     def draw_field(self, screen: pg.Surface, world: MapData,
                    pos: pg.Vector2, layer: str) -> None:
-        """担当クラスから独立して試せる基本地図。"""
-        if layer != "floor":
+        """人物の背後に地形、手前に光と操作対象を描く。HUDは暗くしない。"""
+        if layer == "floor":
+            screen.blit(self.base, (0, 60), (0, 60, 1280, 600))
+            if self.hidden:
+                screen.blit(self.tiles[26], world.points["H"])
             return
-        for y, row in enumerate(world.rows):
-            for x, ch in enumerate(row):
-                rect = cell(x, y)
-                screen.fill({"#": "#18151a", "=": "#845d42"}.get(ch, "#413c40"), rect)
-                if ch in world.points:
-                    draw_marker(screen, ch, rect)
+        if layer != "shade":
+            return
+        now = pg.time.get_ticks()
+        if self.unsteady and now >= self.next_flicker:
+            self.bad_lamp = self.rng.randrange(len(self.unsteady))
+            self.flicker_until = now + self.rng.randint(110, 320)
+            self.next_flicker = now + self.rng.randint(1700, 4700)
+        self.mask.blit(self.ambient, (0, 0))
+        for i, center in enumerate(self.unsteady):
+            weak = now < self.flicker_until and i == self.bad_lamp
+            self._light(self.mask, self.dim if weak else self.lamp, center)
+        self._light(self.mask, self.beam, body(pos).center)
+        screen.blit(self.mask, (0, 60), (0, 60, 1280, 600), special_flags=pg.BLEND_RGB_MULT)
+        focus = near_target(pos, world)
+        for key, rect in world.points.items():
+            if pos.distance_to(rect.center) < 185 or key in ("U", "D", "X"):
+                if key == focus:
+                    pg.draw.rect(screen, GOLD, rect.inflate(4, 4), 2, 4)
+                badge = {"U": "UP", "D": "DN", "0": "1", "1": "2", "2": "3"}.get(key, key)
+                screen.fill("#191720", (rect.x+7, rect.y-6, 26, 17))
+                label(screen, badge, (rect.x + (10 if len(badge) > 1 else 16), rect.y-4),
+                      GOLD if key == focus or key in "012" else MINT, 18)
+        room, _ = self._room(int(pos.x // TILE), int((pos.y-60) // TILE))
+        label(screen, "HIDDEN" if self.hidden else room, (1070, 682), MINT, 24)
 
     def toggle_hide(self, key: str, pressed: bool, hidden: bool) -> bool:
-        """Aの隠密機能を接続するまで状態を変更しない。"""
-        return hidden
+        """Hの隣でEを押すと切り替える。Gameが移動停止と敵への通知を担当。"""
+        self.hidden = not hidden if key == "H" and pressed else hidden
+        return self.hidden
 
 
 # 担当B　竹内（こうかとんの移動・追跡）
