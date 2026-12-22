@@ -305,6 +305,10 @@ class CampusMap:
 class KokatonAI:
     """仮実装。敵は出現せず、初期位置のみ保持する。"""
 
+    def is_present(self, world: MapData, enemy: tuple[int, int]) -> bool:
+        """出現タイミングの通知。遅延出現にする場合はBが条件を変更する。"""
+        return True
+
     def draw_enemy(self, screen: pg.Surface, enemy: tuple[int, int]) -> None:
         """敵の位置に画像を描くための差し込み口。"""
         pass
@@ -381,6 +385,13 @@ class ExitLock:
 class Story:
     """仮実装。結果表示と再試行のみ。本編から開始する。"""
 
+    # Eが有効にしたいイベント名と秒数だけを登録する。未登録なら即通過。
+    CUTSCENES: dict[str, float] = {}
+
+    def draw_cutscene(self, screen: pg.Surface, event: str, elapsed: float) -> None:
+        """Eの描画用。冒頭・初遭遇・結末などの内容はここで定義する。"""
+        pass
+
     def step_story(self, scene: str, action: str, caught: bool, unlocked: bool) -> str:
         """捕獲を優先し、次のシーン名を返す。"""
         if caught:
@@ -424,8 +435,30 @@ class Game:
         self.world = self.map.build_map()
         self.state = GameState(pg.Vector2(self.world.spawn), self.world.enemy_spawn,
                                self.lock.make_code(random.Random()))
-        self.state.scene = self.story.step_story("field", "start", False, False)
         self.elapsed = 0.0
+        self.seen_events: set[str] = set()
+        self.resume_scene = "field"
+        self.transition("intro", self.story.step_story("field", "start", False, False))
+
+    def transition(self, event: str, destination: str) -> None:
+        """登録された演出だけを1プレイに1度挟み、終了先を記録する。"""
+        if event in self.seen_events:
+            self.apply_result(destination)
+            return
+        self.seen_events.add(event)
+        if self.story.CUTSCENES.get(event, 0) <= 0:
+            self.apply_result(destination)
+            return
+        self.resume_scene = destination
+        self.apply_result("movie/" + event)
+
+    def encounter(self) -> bool:
+        """敵の初出現を捕獲判定より先に通知する。"""
+        if (self.alert and "first_encounter" not in self.seen_events
+                and self.ai.is_present(self.world, self.state.enemy)):
+            self.transition("first_encounter", "field")
+            return self.state.scene.startswith("movie/")
+        return False
 
     def travel(self, floor: int) -> None:
         """到着地点と敵だけをリセットし、取得済みの数字は保持する。"""
@@ -439,7 +472,13 @@ class Game:
         s.hidden = s.chasing = False
         self.alert = self.alert or floor == 2
         self.story.play_cue("arrival", self.muted)
-        self.apply_result(self.story.step_story("field", "arrival", False, False))
+        destination = self.story.step_story("field", "arrival", False, False)
+        if floor == 0:
+            self.transition("basement", destination)
+        else:
+            self.apply_result(destination)
+        if self.state.scene == "field":
+            self.encounter()
 
     def apply_result(self, scene: str) -> None:
         """画面が切り替わった時だけ経過時間と効果音を更新する。"""
@@ -459,6 +498,11 @@ class Game:
             self.muted = not self.muted
             self.story.play_cue("mute", self.muted)
             return
+        if s.scene.startswith("movie/"):
+            event = s.scene.split("/", 1)[1]
+            if f.action == "enter" or self.elapsed >= self.story.CUTSCENES[event]:
+                self.apply_result(self.resume_scene)
+            return
         if s.scene in ("search", "keypad"):
             if f.action == "back":
                 self.apply_result("field")
@@ -466,16 +510,18 @@ class Game:
                 clue = self.search.pick_clue(s.target, f)
                 if clue is not None:
                     s.found.add(clue)
-                    self.apply_result("field")
+                    self.transition(f"clue_{clue}", "field")
             else:
                 s.typed, ok = self.lock.step_keypad(
                     f, s.typed, s.code, frozenset(s.found)
                 )
                 if ok:
-                    self.apply_result(self.story.step_story(s.scene, f.action, False, True))
+                    self.transition("ending", self.story.step_story(s.scene, f.action, False, True))
             return
         if s.scene != "field":
             self.apply_result(self.story.step_story(s.scene, f.action, False, False))
+            return
+        if self.encounter():
             return
         if not s.hidden:
             old = s.pos
@@ -487,10 +533,13 @@ class Game:
             s.enemy, s.chasing = self.ai.step_enemy(
                 self.world, s.enemy, s.pos.copy(), s.hidden, f.dt
             )
+            if self.encounter():
+                return
             if was_chasing != s.chasing:
                 self.story.play_cue("chase" if s.chasing else "field", self.muted)
-            if self.ai.check_catch(s.enemy, body(s.pos), s.hidden):
-                self.apply_result(self.story.step_story(s.scene, f.action, True, False))
+            if (self.ai.is_present(self.world, s.enemy)
+                    and self.ai.check_catch(s.enemy, body(s.pos), s.hidden)):
+                self.transition("capture", self.story.step_story(s.scene, f.action, True, False))
                 return
         key = near_target(s.pos, self.world)
         if f.action != "use" or not key:
@@ -513,12 +562,15 @@ class Game:
         """フィールドまたは専用画面と取得状況を描画する。"""
         screen.fill("#0d171e")
         s = self.state
+        if s.scene.startswith("movie/"):
+            self.story.draw_cutscene(screen, s.scene.split("/", 1)[1], self.elapsed)
+            return
         if s.scene not in ("field", "search", "keypad"):
             self.story.draw_story(screen, s.scene, self.elapsed)
             return
         if s.scene == "field":
             self.map.draw_field(screen, self.world, s.pos.copy(), "floor")
-            if self.alert:
+            if self.alert and self.ai.is_present(self.world, s.enemy):
                 self.ai.draw_enemy(screen, s.enemy)
             if not s.hidden:
                 self.player.draw(screen, s.pos)
@@ -743,7 +795,27 @@ def self_test(screen: pg.Surface) -> None:
     assert s.scene == "clear"
     send("restart")
     assert not g.state.found and g.state.scene == "field" and g.floor == 1
-    print("PASS: movement, stairs, test clues, test exit, restart")
+    # テスト用インスタンスだけにダミーの長さを設定。映像素材は不要。
+    g.story.CUTSCENES = {"first_encounter": 2.0, "ending": 1.0}
+    g.travel(2)
+    assert g.state.scene == "movie/first_encounter"
+    before = g.state.pos.copy(), g.state.enemy
+    g.update(FrameInput(.25, pg.Vector2(1, 0), "use"))
+    assert (g.state.pos, g.state.enemy) == before
+    send("enter")
+    assert g.state.scene == "field"
+    g.travel(1)
+    g.travel(2)
+    assert g.state.scene == "field"
+    g.state.found = {0, 1, 2}
+    g.apply_result("keypad")
+    send("enter")
+    assert g.state.scene == "movie/ending"
+    g.update(FrameInput(1.1, pg.Vector2()))
+    assert g.state.scene == "clear"
+    send("restart")
+    assert "first_encounter" not in g.seen_events
+    print("PASS: movement, stairs, clues, exit, cutscene hooks, restart")
 
 
 if __name__ == "__main__":
