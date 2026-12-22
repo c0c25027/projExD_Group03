@@ -1,58 +1,26 @@
-# 青鳥の素材配置
+# 素材配置表
 
-ファイル名は半角小文字。任意素材の追加後は再起動する。標準素材を消さずに自分の担当フォルダだけを変更する。空フォルダの .gitkeep は残してよい。
+画像と音源、設定例を用意した。配置しただけでは演出や音声は再生されない。各自が必要なファイルを担当クラスから利用する。共通の画像読込補助は background(名前)、asset(種別, ファイル名, 担当フォルダ名) 。共有画像は変更する前にコピーする。
 
-導入用の画像と intro 音源の配置先は準備済み。共通版では起動時に導入を再生しない。
-
-## 音源
-
-|配置先|追加できるファイル名（拡張子を除く）|用途|
+|担当|画像の追加先|効果音の追加先|
 |---|---|---|
-|sound/common/|wind, pulse, latch, chime|同梱の代替音。編集不要|
-|sound/E_story/bgm/|intro, field, chase, search, keypad, clear, caught|順に導入、移動、近距離追跡、一人称、暗証番号、脱出、捕獲|
-|sound/E_story/ambient/|wind|ループ環境音|
-|sound/A_map/sfx/|stairs|階段移動|
-|sound/B_enemy/sfx/|warning, caught|遭遇、捕獲|
-|sound/C_search/sfx/|inspect|調査開始|
-|sound/D_lock/sfx/|keypad|暗証番号画面|
-|sound/E_story/sfx/|clear|脱出|
+|A|fig/A_map/|sound/A_map/sfx/|
+|B|fig/B_enemy/|sound/B_enemy/sfx/|
+|C|fig/C_search/|sound/C_search/sfx/|
+|D|fig/D_lock/|sound/D_lock/sfx/|
+|E|fig/E_story/|sound/E_story/sfx/|
 
-BGM は .ogg → .mp3 → .wav の順で1曲を自動選択しループする。たとえば `sound/E_story/bgm/field.ogg` の1曲だけでも動く。chase・search・keypad は未用意なら field を使う。ほかの未配置曲は無音。環境音と効果音は .wav → .ogg → 共通音の順。Mで消音。音声デバイスがない環境でもプレイ可能。BGMの曲そのものは未同梱。
+## 音源の予定
 
-## 画像
+Eが pg.mixer の初期化、音源選択、ループ、音量、消音、デバイスなしの処理を実装する。共通版はミキサーを起動しない。
 
-|ディレクトリ|用途|
-|---|---|
-|fig/common/|同梱背景、主人公、各種シート|
-|fig/common/kokaton/|0.png〜9.png、授業の原画|
-|fig/A_map/|館の床、壁、家具、階段の追加先。描画の追加はCampusMapで行う|
-|fig/B_enemy/|0.webp〜9.webp の同番号を優先。縦横比は変更しない|
-|fig/C_search/|bottle.png、broken.png、hands.png、drawer.png、fusuma.png、panel.png。後ろ3つは2×2シート|
-|fig/C_search/drawer/・fusuma/・panel/|各場所の連番PNGを2枚以上。名前順に再生|
-|fig/C_search/items/|小物ごとに独立したフォルダ|
-|fig/D_lock/|chain.png で出口の背景を変更|
-|fig/E_story/|lastbus.png、campusnight.png、forest.png、outside.png、hall.png、lab.png、storage.png、clear.png、caught.png を個別に上書き|
+- sound/E_story/bgm/ に intro、field、chase、search、keypad、clear、caught の曲を置く想定。拡張子は .ogg を推奨。BGMは未同梱。
+- sound/E_story/ambient/ に環境音 wind。効果音は上表の sfx 配下に階段 stairs、警告 warning、捕獲 caught、調査 inspect、入力 keypad、脱出 clear を置く案。
+- sound/common/ の wind.wav、pulse.wav、latch.wav、chime.wav は未使用の合成音素材。
 
-個別背景と連番は16対9を推奨。解像度は1280×720に揃える。画像を変更して対象の位置も移動した場合は担当クラス内の当たり判定も調整する。
+## 同梱画像
 
-## 拾える小物を追加する
-
-`fig/C_search/items/letter/` が動作例。紙は背景から独立している。新規の例は `fig/C_search/items/photo/photo.png` と同じ場所の `item.json`。
-
-```json
-{
-  "image": "photo.png",
-  "scene": "drawer",
-  "rect": [75, 390, 142, 88],
-  "ja": ["古い集合写真だ。"],
-  "en": ["An old group photo."]
-}
-```
-
-scene は drawer、bottle、broken、hands、fusuma、panel。rect は左上x、y、横幅、高さ。上部と下部60px、既存の調査箇所、所持品欄を避ける。文字を重ねない場合は ja と en を空配列にする。拾うと消え、右上のアイコンから再表示できる。閉じる操作はクリックかEnter。リスタート時に初期化する。新しい小物が謎の解除条件になる場合だけ Investigation の判定を追加する。
-
-## 共有前の確認
-
-- `uv run aoitori.py --self-test` で移動・調査・拾得・誤答・解錠・再開を確認。
-- `uv run aoitori.py --test-c` → 2 → 瓶 → 紙 → 右上の紙 → 閉じる → 手形 → 封筒。手紙はBackspaceでも読める。
-- 通常起動で音、Mの切替、追跡、階段を確認。任意素材を入れたら対象場面をもう一度確認する。
+- fig/common/ の player.png は歩行用。portrait.png は立ち絵。kokaton/0.png〜9.png はこうかとん原画。WebPを追加する場合は fig/B_enemy/ を使用。
+- 背景名 lastbus、campusnight、forest、outside、hall、lab、storage、caught、clear はE用。chain はD用。
+- drawer、fusuma、panel は左上から横順で4段階の素材。background("drawer0") から background("drawer3") のように1枚ずつ読める。アニメーションはCが実装する。追加連番は fig/C_search/ の drawer/、fusuma/、panel/ に配置。
+- bottle、broken、hands は謎解き用。fig/C_search/items/letter/ の paper.png は独立した小物、item.json は設定例。別の小物は items/ の下に専用フォルダを作る。拾得・使用・表示や設定読込はCの実装範囲。

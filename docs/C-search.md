@@ -2,15 +2,15 @@
 
 [担当一覧](README.md) ・ [共通仕様](common.md) ・ [結合試験](testing.md)
 
-編集範囲は [aoitori.py](../aoitori.py) の `Investigation` クラス内と、READMEの担当C節。素材は `fig/c/` に分ける。以下は実装目標。メソッドの引数はselfを省略している。
+編集範囲は [aoitori.py](../aoitori.py) の `Investigation` クラス内と、READMEの担当C節。素材は `fig/C_search/` に分ける。以下は実装目標。メソッドの引数はselfを省略している。
 
 最初に `uv run aoitori.py --test-c` を実行。マップ・追跡・解錠・ストーリーのクラスは生成されない。共通版の取得ボタンを3枚の一人称画面へ置き換える。
 
 | 調査点キー | 調査場所 | 正解小物の案 | 返す整数 |
 |---|---|---|---|
-| "0" | 講義室 | 教卓のメモ | 0 |
-| "1" | 図書館 | 本のしおり | 1 |
-| "2" | 研究室 | 電話の横の付箋 | 2 |
+| "0" | 事務室 | 机の鍵札 | 0 |
+| "1" | 資料室 | 古い紙と手形 | 1 |
+| "2" | 地下倉庫 | 配電盤 | 2 |
 
 1. open_search(key, chasing, hidden) → bool。対象は上の文字列だけ。追跡中・隠密中はFalse。毎フレーム呼ばれても状態を初期化しない。
 2. pick_clue(key, frame) → int またはNone。frame.clickは左クリックした画面座標。空白・不正解・無入力はNone。正しい小物で該当する整数を返す。仮のEnterによる無条件取得は完成時に外す。

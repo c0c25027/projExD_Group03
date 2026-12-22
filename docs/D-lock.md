@@ -2,7 +2,7 @@
 
 [担当一覧](README.md) ・ [共通仕様](common.md) ・ [結合試験](testing.md)
 
-編集範囲は [aoitori.py](../aoitori.py) の `ExitLock` クラス内と、READMEの担当D節。素材は `fig/d/` に分ける。以下は実装目標。メソッドの引数はselfを省略している。
+編集範囲は [aoitori.py](../aoitori.py) の `ExitLock` クラス内と、READMEの担当D節。素材は `fig/D_lock/` に分ける。以下は実装目標。メソッドの引数はselfを省略している。
 
 最初に `uv run aoitori.py --test-d` を実行。Cの画面に入らず、任意の取得状況を再現できる。共通版の固定047をランダムな3文字に変え、画面テンキーを加える。
 

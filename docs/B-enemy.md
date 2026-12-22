@@ -2,7 +2,7 @@
 
 [担当一覧](README.md) ・ [共通仕様](common.md) ・ [結合試験](testing.md)
 
-編集範囲は [aoitori.py](../aoitori.py) の `KokatonAI` クラス内と、READMEの担当B節。素材は `fig/b/` に分ける。以下は実装目標。メソッドの引数はselfを省略している。
+編集範囲は [aoitori.py](../aoitori.py) の `KokatonAI` クラス内と、READMEの担当B節。素材は `fig/B_enemy/` に分ける。以下は実装目標。メソッドの引数はselfを省略している。
 
 共通版では敵は不可視で捕獲なし。最初は仮の円と既存地図で移動を確認し、使用条件を確認済みの画像に差し替える。公式画像は縦横比・配色を維持し、流血などの加工はしない。
 

@@ -1,7 +1,5 @@
 """青鳥（Group03）第5回共通ベース。起動は python aoitori.py。"""
 import os
-import json
-from pathlib import Path
 import random
 import sys
 from collections import deque
@@ -142,84 +140,6 @@ def asset(folder: str, name: str, owner: str) -> str:
     return local if os.path.isfile(local) else f"{folder}/common/{name}"
 
 
-class Inventory:
-    """一人称用の拾得物。取得と表示を分け、調査終了後も保持する。"""
-
-    def __init__(self) -> None:
-        self.items = {}
-        self.held: list[str] = []
-        self.view = ""
-        self.age = 0.0
-        self.font = japanese_font(24)
-        for path in sorted(Path("fig/C_search/items").glob("*/item.json")):
-            data = json.loads(path.read_text(encoding="utf-8"))
-            picture = pg.image.load(str(path.parent / data["image"])).convert_alpha()
-            rect = pg.Rect(data["rect"])
-            data["area"] = rect
-            for name, box in (("small", rect), ("icon", pg.Rect(0, 0, 60, 40)),
-                              ("large", pg.Rect(0, 0, 780, 495))):
-                size = picture.get_rect().fit(box).size
-                data[name] = pg.transform.smoothscale(picture, size)
-            self.items[path.parent.name] = data
-
-    def nearby(self, scene: str) -> list[str]:
-        """現在の机や棚に残っている小物だけを返す。"""
-        return [key for key, item in self.items.items()
-                if key not in self.held and item["scene"] == scene]
-
-    @staticmethod
-    def slot(i: int) -> pg.Rect:
-        """画面上端の所持品欄。"""
-        return pg.Rect(1185 - (i % 12) * 74, 70 + (i // 12)*54, 70, 48)
-
-    def handle(self, scene: str, f: FrameInput) -> bool:
-        """所持品への操作を部屋のクリック処理に流さない。"""
-        self.age = min(.25, self.age + f.dt)
-        if self.view:
-            if f.click or f.action in ("enter", "delete", "back"):
-                self.view = ""
-            return True
-        for i, key in enumerate(self.held):
-            if (f.click and self.slot(i).collidepoint(f.click)) or (
-                    f.action == "delete" and key == "letter"):
-                self.view, self.age = key, 0.0
-                return True
-        for key in self.nearby(scene):
-            if ((f.click and self.items[key]["area"].collidepoint(f.click)) or
-                    (key == "letter" and f.action == "enter")):
-                self.held.append(key)
-                return True
-        return False
-
-    def draw(self, screen: pg.Surface, scene: str) -> None:
-        """アイコンと拡大表示を背景より手前に重ねる。"""
-        for key in self.nearby(scene):
-            data = self.items[key]
-            pic = data["small"]
-            screen.blit(pic, pic.get_rect(center=data["area"].center))
-        for i, key in enumerate(self.held):
-            box = self.slot(i)
-            pg.draw.rect(screen, "#121319", box)
-            pg.draw.rect(screen, GOLD, box, 2)
-            icon = self.items[key]["icon"]
-            screen.blit(icon, icon.get_rect(center=box.center))
-        if not self.view:
-            return
-        data = self.items[self.view]
-        veil = pg.Surface(SIZE, pg.SRCALPHA)
-        veil.fill((4, 5, 9, 152))
-        screen.blit(veil, (0, 0))
-        pic = data["large"]
-        y = 357 + round(90 * (1 - self.age / .25)**2)
-        screen.blit(pic, pic.get_rect(center=(640, y)))
-        font = self.font or pg.font.Font(None, 32)
-        lines = data.get("ja" if self.font else "en", [])
-        for i, line in enumerate(lines):
-            ink = font.render(line, True, "#211e18")
-            screen.blit(ink, ink.get_rect(center=(640, y + (2*i-len(lines)+1)*34)))
-        label(screen, "Click / Enter    Close", (536, 617), WHITE, 24)
-
-
 ART = {
     "riddle": ("bottle", "old_broken", "old_letter", "hands"),
     "drawer": ("drawer0", "drawer1", "drawer2", "drawer3"),
@@ -262,31 +182,6 @@ def background(name: str) -> pg.Surface:
     return BACKGROUNDS[name]
 
 
-MOTION: dict[str, list[pg.Surface]] = {}
-
-
-def draw_motion(screen: pg.Surface, name: str, progress: float) -> None:
-    """外部の連番PNGを優先し、標準の4コマは時間で補間する。"""
-    if name not in MOTION:
-        folder = f"fig/C_search/{name}"
-        paths = sorted(f for f in os.listdir(folder) if f.lower().endswith(".png")) \
-            if os.path.isdir(folder) else []
-        if len(paths) >= 2:
-            MOTION[name] = [pg.transform.smoothscale(
-                pg.image.load(os.path.join(folder, f)).convert(), SIZE) for f in paths]
-        else:
-            MOTION[name] = [background(name + str(i)) for i in range(4)]
-    frames = MOTION[name]
-    t = progress * progress * (3 - 2 * progress) * (len(frames) - 1)
-    index = int(t)
-    offset = (0, -43 if name == 'drawer' else 0)
-    screen.blit(frames[index], offset)
-    if index + 1 < len(frames) and t > index:
-        overlay = frames[index + 1].copy()
-        overlay.set_alpha(round((t-index) * 255))
-        screen.blit(overlay, offset)
-
-
 def draw_marker(screen: pg.Surface, key: str, rect: pg.Rect) -> None:
     """上り下り・調査・隠れ場所・出口の記号を統一する。"""
     mark = {"0": "1", "1": "2", "2": "3", "U": "UP", "D": "DN"}.get(key, key)
@@ -294,86 +189,6 @@ def draw_marker(screen: pg.Surface, key: str, rect: pg.Rect) -> None:
     pg.draw.rect(screen, "#16181e", rect.inflate(-6, -6), border_radius=5)
     pg.draw.rect(screen, color, rect.inflate(-6, -6), 2, 5)
     label(screen, mark, (rect.x + (7 if len(mark) > 1 else 14), rect.y+12), color, 23)
-
-
-class Audio:
-    """音源は起動時に一度だけ検出し、曲が変わる時だけ読み込む。"""
-
-    TRACKS = ("intro", "field", "chase", "search", "keypad", "clear", "caught")
-    EFFECTS = {
-        "arrival": ("A_map", "stairs", "latch"),
-        "warning": ("B_enemy", "warning", "pulse"),
-        "caught": ("B_enemy", "caught", "pulse"),
-        "search": ("C_search", "inspect", "latch"),
-        "keypad": ("D_lock", "keypad", "latch"),
-        "clear": ("E_story", "clear", "chime"),
-    }
-
-    def __init__(self) -> None:
-        self.current = ""
-        self.enabled = False
-        self.ambient = None
-        self.tracks = {}
-        self.sfx = {}
-        try:
-            pg.mixer.init()
-        except pg.error:
-            return
-        self.enabled = True
-        for name in self.TRACKS:
-            for ext in ("ogg", "mp3", "wav"):
-                path = f"sound/E_story/bgm/{name}.{ext}"
-                if os.path.isfile(path):
-                    self.tracks[name] = path
-                    break
-        self.ambient = self.sound("E_story/ambient/wind", "wind")
-        if self.ambient:
-            self.ambient.set_volume(.28)
-            self.ambient.play(-1)
-        for cue, (owner, name, fallback) in self.EFFECTS.items():
-            self.sfx[cue] = self.sound(f"{owner}/sfx/{name}", fallback)
-
-    @staticmethod
-    def sound(stem: str, fallback: str) -> pg.mixer.Sound | None:
-        """未配置・破損時は共通の合成音を試す。"""
-        for filename in (f"sound/{stem}.wav", f"sound/{stem}.ogg",
-                         f"sound/common/{fallback}.wav"):
-            if os.path.isfile(filename):
-                try:
-                    return pg.mixer.Sound(filename)
-                except (pg.error, OSError):
-                    continue
-        return None
-
-    def switch(self, name: str, muted: bool) -> None:
-        """探索中に専用曲がなければ通常曲を継続する。"""
-        if not self.enabled:
-            return
-        if name not in self.tracks and name in ("chase", "search", "keypad"):
-            name = "field"
-        if name == self.current:
-            return
-        self.current = name
-        pg.mixer.music.stop()
-        if name in self.tracks:
-            try:
-                pg.mixer.music.load(self.tracks[name])
-                pg.mixer.music.set_volume(0 if muted else .4)
-                pg.mixer.music.play(-1)
-            except (pg.error, OSError):
-                self.tracks.pop(name, None)
-                self.current = ""
-
-    def mute(self, muted: bool) -> None:
-        """MでBGM・環境音・再生中の効果音を切り替える。"""
-        if self.enabled:
-            pg.mixer.music.set_volume(0 if muted else .4)
-            if self.ambient:
-                self.ambient.set_volume(0 if muted else .28)
-            if muted:
-                for sample in self.sfx.values():
-                    if sample:
-                        sample.stop()
 
 
 class PlayerSprite:
@@ -481,240 +296,63 @@ class CampusMap:
                     draw_marker(screen, ch, rect)
 
     def toggle_hide(self, key: str, pressed: bool, hidden: bool) -> bool:
-        """Hに隣接している場合に限り隠れる。"""
-        return not hidden if key == "H" and pressed else hidden
+        """Aの隠密機能を接続するまで状態を変更しない。"""
+        return hidden
 
 
 # 担当B　竹内（こうかとんの移動・追跡）
 # ===== B : KokatonAI ==========================================
 class KokatonAI:
-    """Bの接続確認用。曲がり角ごとに最短経路を選ぶ。"""
-
-    def __init__(self) -> None:
-        self.goal = None
-        self.credit = 0.0
-        self.frames = []
-        for i in range(10):
-            path = f"fig/B_enemy/{i}.webp"
-            if not os.path.isfile(path):
-                path = f"fig/common/kokaton/{i}.png"
-            self.frames.append(pg.image.load(path).convert_alpha())
+    """仮実装。敵は出現せず、初期位置のみ保持する。"""
 
     def draw_enemy(self, screen: pg.Surface, enemy: tuple[int, int]) -> None:
-        """提供された原画を等倍で使う。未配置時だけ影で代替。"""
-        if self.frames:
-            frame = self.frames[(0, 5, 0, 9)[pg.time.get_ticks() // 200 % 4]]
-            screen.blit(frame, frame.get_rect(midbottom=(enemy[0], enemy[1]+12)))
-        else:
-            x, y = enemy
-            pg.draw.ellipse(screen, "#080913", (x-17, y-36, 34, 48))
-            for dx in (-6, 6):
-                pg.draw.circle(screen, GOLD, (x+dx, y-19), 2)
+        """敵の位置に画像を描くための差し込み口。"""
+        pass
 
     def can_see(self, world: MapData, enemy: tuple[int, int],
                 pos: pg.Vector2, hidden: bool) -> bool:
-        """近距離で壁に遮られていない間だけ調査を禁止する。"""
-        return (not hidden and pos.distance_to(enemy) < 135
-                and not any(w.clipline(enemy, body(pos).center) for w in world.walls))
-
-    def next_cell(self, world: MapData, enemy: tuple[int, int],
-                  pos: pg.Vector2) -> tuple[int, int]:
-        """通行可能なタイルを幅優先探索し、最初の一歩を返す。"""
-        start = (enemy[0] // TILE, (enemy[1]-60) // TILE)
-        end = (int(pos.x // TILE), int((pos.y-60) // TILE))
-        queue = deque([(start, None)])
-        seen = {start}
-        while queue:
-            (x, y), first = queue.popleft()
-            if (x, y) == end:
-                return cell(*(first or start)).center
-            for p in ((x-1, y), (x+1, y), (x, y-1), (x, y+1)):
-                if p not in seen and world.rows[p[1]][p[0]] in ".SG":
-                    seen.add(p)
-                    queue.append((p, first or p))
-        return enemy
+        """視認判定。共通版では常に未発見とする。"""
+        return False
 
     def step_enemy(self, world: MapData, enemy: tuple[int, int],
                    pos: pg.Vector2, hidden: bool, dt: float) -> tuple[tuple[int, int], bool]:
-        """主人公より遅く追い、Hに隠れている間は出現地点へ戻る。"""
-        target = pg.Vector2(world.enemy_spawn) if hidden else pos
-        if self.goal is None or enemy == self.goal:
-            self.goal = self.next_cell(world, enemy, target)
-        self.credit += min(dt, .05) * 78
-        step = int(self.credit)
-        self.credit -= step
-        point = pg.Vector2(enemy).move_towards(self.goal, step)
-        result = (round(point.x), round(point.y))
-        return result, self.can_see(world, result, pos, hidden)
+        """次の敵座標と追跡フラグを返す。"""
+        return enemy, self.can_see(world, enemy, pos, hidden)
 
     def check_catch(self, enemy: tuple[int, int], player: pg.Rect, hidden: bool) -> bool:
-        """実際の接触だけを捕獲扱いにする。"""
-        return not hidden and player.inflate(18, 18).collidepoint(enemy)
+        """捕獲判定。共通版では捕まらない。"""
+        return False
 
 
 # 担当C　小林（一人称視点の謎解き）
 # ===== C : Investigation ======================================
 class Investigation:
-    """扉の開閉と小物の確認。数字そのものは管理しない。"""
-
-    # 1280×720の絵を上部60pxから高さ600pxに収めるため、上下を各60px切る。
-    OBJECTS = (
-        ("drawer", (284, 477, 710, 145), (608, 521, 319, 122), "Find the key tag"),
-        ("fusuma", (331, 75, 627, 506), (581, 330, 130, 70), "Take the envelope"),
-        ("panel", (445, 116, 399, 428), (592, 176, 109, 266), "Pull the ivory lever"),
-    )
-    DETAILS = (
-        (((62, 236, 263, 145), "The line is dead."),
-         ((402, 290, 365, 111), "A note: the centre drawer."),
-         ((994, 109, 270, 278), "The bulb is still warm.")),
-        (((163, 262, 139, 101), "Only static."),
-         ((994, 270, 102, 139), "The clock stopped at midnight."),
-         ((1098, 296, 132, 138), "The dolls face the sliding doors.")),
-        (((281, 91, 124, 231), "Both gauges read zero."),
-         ((855, 192, 136, 288), "The pliers are rusted shut."),
-         ((51, 350, 151, 204), "An empty oil lamp.")),
-    )
-
-    def __init__(self) -> None:
-        self.progress = [0.0] * 3
-        self.opened = [False] * 3
-        self.notes = [""] * 3
-        self.timer = [0.0] * 3
-        self.pressed: list[int] = []
-        self.stage = "bottle"
-        self.flash = 0.0
-        self.note_font = japanese_font(23)
-        self.bag = Inventory()
-
-    HANDS = ((177, 266, 200, 240), (406, 83, 456, 481), (892, 206, 236, 305))
-    ORDER = (1, 0, 2)
-
-    def _riddle_input(self, frame: FrameInput) -> None:
-        """2階の瓶、古文書、手形を順に調べる。失敗しても手紙を残す。"""
-        self.flash = max(0, self.flash - frame.dt)
-        enter = frame.action == "enter"
-        click = frame.click
-
-        def hit(rect: tuple[int, int, int, int]) -> bool:
-            return click is not None and pg.Rect(rect).collidepoint(click)
-
-        if self.stage == "bottle":
-            if enter or hit((545, 60, 193, 600)):
-                self.stage = "broken"
-                self.flash = .22
-        elif self.stage == "hands":
-            if enter and not self.pressed:
-                self.bag.view, self.bag.age = "letter", 0.0
-                return
-            for index, rect in enumerate(self.HANDS):
-                if frame.action == ("a", "s", "d")[index] or hit(rect):
-                    if index != self.ORDER[len(self.pressed)]:
-                        self.pressed.clear()
-                        self.flash = .65
-                    else:
-                        self.flash = 0
-                        self.pressed.append(index)
-                        if len(self.pressed) == 3:
-                            self.stage = "solved"
-                            self.opened[1] = True
-                    return
-
-    def _draw_riddle(self, screen: pg.Surface) -> None:
-        """日本語の表示に対応しない環境では英語でヒントを示す。"""
-        screen.blit(background(self.stage), (0, 0))
-        screen.fill("#0d171e", (0, 0, 1280, 60))
-        screen.fill("#0d171e", (0, 660, 1280, 60))
-        jp = self.note_font is not None
-        font = self.note_font or pg.font.Font(None, 36)
-
-        def write(pair: tuple[str, str], x: int, y: int, ink: str = WHITE) -> None:
-            screen.blit(font.render(pair[0 if jp else 1], True, ink), (x, y))
-
-        if self.stage == "hands":
-            for i, box in enumerate(self.HANDS):
-                rect = pg.Rect(box)
-                if i in self.pressed:
-                    pg.draw.ellipse(screen, "#d0ac62", rect, 4)
-                label(screen, ("A", "S", "D")[i], (rect.centerx-9, 556), GOLD, 30)
-            prompt = (("違う……もう一度。", "Wrong order. Try again.") if self.flash else
-                      ("右上の手紙を読み、順に触れる   /   A・S・D", "Read the note (top right) then touch prints   /   A S D"))
-        elif self.stage == "broken":
-            if self.flash:
-                glow = int(self.flash * 240)
-                screen.fill((glow, glow, glow), special_flags=pg.BLEND_RGB_ADD)
-            prompt = ("破片の間に、白い紙がある。", "A folded note among the shards.")
-        else:
-            prompt = ("瓶の底に何かが入っている。", "Something is trapped inside the bottle.")
-        write(prompt, 42, 671)
-
-
+    """仮実装。小物の代わりに確認ボタンで桁IDを返す。"""
 
     def open_search(self, key: str, chasing: bool, hidden: bool) -> bool:
-        """安全な調査地点だけ開く。"""
+        """安全かつ調査対象のときに調査を許可する。"""
         return key in ("0", "1", "2") and not chasing and not hidden
 
     def pick_clue(self, key: str, frame: FrameInput) -> int | None:
-        """開閉中は取得を待ち、完全に開いた後にだけ小物を拾う。"""
-        i = int(key)
-        scene = self.stage if i == 1 and self.stage != "solved" else self.OBJECTS[i][0]
-        if self.bag.handle(scene, frame):
-            if self.stage == "broken" and "letter" in self.bag.held:
-                self.stage = "hands"
-            return None
-        if i == 1 and self.stage != "solved":
-            self._riddle_input(frame)
-            return None
-        _, door, item, _ = self.OBJECTS[i]
-        self.timer[i] = max(0, self.timer[i] - frame.dt)
-        direction = 1 if self.opened[i] else -1
-        self.progress[i] = max(0.0, min(1.0, self.progress[i] + direction * frame.dt / .8))
-        click = frame.click
-        enter = frame.action == "enter"
-        if not click and not enter:
-            return None
-        self.timer[i] = 0
-        if self.progress[i] == 1 and (enter or (click and pg.Rect(item).collidepoint(click))):
-            return i
-        if enter or (click and pg.Rect(door).collidepoint(click)):
-            if not enter or self.progress[i] == 0:
-                self.opened[i] = not self.opened[i]
-        elif click:
-            for area, note in self.DETAILS[i]:
-                if pg.Rect(area).collidepoint(click):
-                    self.notes[i], self.timer[i] = note, 2.5
-                    break
+        """発見した桁の位置を0始まりで返し、未発見ならNoneを返す。"""
+        button = pg.Rect(466, 356, 348, 61)
+        if frame.action == "enter" or (frame.click and button.collidepoint(frame.click)):
+            return int(key)
         return None
 
     def draw_search(self, screen: pg.Surface, key: str, discovered: bool) -> None:
-        """上端・下端を共通表示用に確保し、調査対象は切り取らない。"""
-        i = int(key)
-        if i == 1 and self.stage != "solved":
-            self._draw_riddle(screen)
-            self.bag.draw(screen, self.stage)
-            return
-        name, door, item, hint = self.OBJECTS[i]
-        draw_motion(screen, name, self.progress[i])
-        screen.fill("#0d171e", (0, 0, 1280, 60))
-        screen.fill("#0d171e", (0, 660, 1280, 60))
-        mouse = pg.mouse.get_pos()
-        areas = [a for a, _ in self.DETAILS[i]] + [door]
-        if self.progress[i] == 1:
-            areas.insert(0, item)
-        if any(pg.Rect(area).collidepoint(mouse) for area in areas):
-            pg.draw.circle(screen, GOLD, mouse, 9, 1)
-        prompt = hint if self.progress[i] == 1 else "Look around"
-        if self.timer[i]:
-            prompt = self.notes[i]
-        elif discovered:
-            prompt = "Already recorded"
-        label(screen, prompt + "     /     Click or Enter     Esc   Back", (36, 680), GOLD, 24)
-        self.bag.draw(screen, name)
+        """調査番号と仮の取得ボタンを表示する。"""
+        label(screen, "TEST   /   INSPECT  0" + str(int(key)+1), (466, 284), GOLD, 34)
+        pg.draw.rect(screen, "#244940", (466, 356, 348, 61), border_radius=7)
+        text = "Already found    [Enter]" if discovered else "Register clue    [Enter]"
+        label(screen, text, (530, 376), MINT)
+        label(screen, "Esc   /   Back", (466, 445))
 
 
 # 担当D　徳田（暗証番号・解錠）
 # ===== D : ExitLock ===========================================
 class ExitLock:
-    """仮実装。正解を047に固定し、入力経路のみ確認する。"""
+    """仮実装。047は表示例。暗証番号の照合は担当Dが実装する。"""
 
     def make_code(self, rng: random.Random) -> str:
         """3文字の暗証番号を返す。共通版は先頭ゼロの確認用。"""
@@ -727,34 +365,21 @@ class ExitLock:
 
     def draw_keypad(self, screen: pg.Surface, typed: str, ready: bool) -> None:
         """出口の入力状況と再入力の案内を表示する。"""
-        screen.blit(background("chain"), (0, 0))
-        screen.fill("#0d171e", (0, 0, 1280, 60))
-        pg.draw.rect(screen, "#16181e", (437, 239, 406, 238), border_radius=8)
-        label(screen, "EXIT   /   3 DIGITS", (460, 258), MINT, 34)
-        prompt = "Type three digits" if ready else "Find all three clues first"
-        label(screen, prompt, (460, 320))
-        label(screen, typed.ljust(3, "_"), (460, 359), GOLD, 44)
-        label(screen, "Backspace   Delete     Esc   Back", (460, 436))
-        if len(typed) == 3:
-            label(screen, "Wrong code. Try again.", (460, 396), GOLD)
+        label(screen, "EXIT   /   CONNECTION TEST", (420, 280), MINT, 34)
+        text = "Enter   Test clear" if ready else "Collect 3 clues first"
+        label(screen, text, (460, 350))
+        label(screen, "Esc   Back", (460, 400))
 
     def step_keypad(self, frame: FrameInput, typed: str, code: str,
                     found: frozenset[int]) -> tuple[str, bool]:
-        """入力履歴と解錠の成否を返す。"""
-        action = frame.action
-        if len(found) < 3:
-            return "", False
-        if action == "delete":
-            typed = typed[:-1]
-        elif len(action) == 1 and action in "0123456789":
-            typed = ("" if len(typed) == 3 else typed) + action
-        return typed, typed == code
+        """Dの実装前は全取得時のEnterで結果画面への接続のみ試す。"""
+        return "", frame.action == "enter" and len(found) == 3
 
 
 # 担当E　鈴木（ストーリー・ムービー）
 # ===== E : Story ==============================================
 class Story:
-    """結末と音の共通サンプル。"""
+    """仮実装。結果表示と再試行のみ。本編から開始する。"""
 
     def step_story(self, scene: str, action: str, caught: bool, unlocked: bool) -> str:
         """捕獲を優先し、次のシーン名を返す。"""
@@ -766,13 +391,11 @@ class Story:
 
     def draw_story(self, screen: pg.Surface, scene: str, elapsed: float) -> None:
         """結果と再開の操作方法を表示する。"""
-        screen.blit(background(scene), (0, 0))
-        screen.fill("#0d171e", (420, 262, 440, 171))
         label(screen, "ESCAPED" if scene == "clear" else "CAUGHT", (493, 285), MINT, 67)
         label(screen, "R   Restart          Esc   Quit", (508, 387))
 
     def play_cue(self, cue: str, muted: bool) -> None:
-        """Eの追加演出用。共通音はGameが再生する。"""
+        """効果音用の差し込み口。共通版は無音。"""
         pass
 
 
@@ -784,8 +407,6 @@ class Game:
         """共通設定を初期化してゲームを開始する。"""
         self.player = PlayerSprite()
         self.muted = False
-        self.audio = Audio()
-        self.font = japanese_font(22)
         self.reset_game()
 
     def reset_game(self) -> None:
@@ -816,24 +437,15 @@ class Game:
         s.pos = pg.Vector2(self.world.points[stair].center) + (0, TILE)
         s.enemy = self.world.enemy_spawn
         s.hidden = s.chasing = False
-        self.apply_result("arrival")
-
-    def caption(self, screen: pg.Surface, jp: str, en: str) -> None:
-        """WSLではWindows側のフォントも利用する。"""
-        screen.fill("#0d171e", (0, 581, 1280, 79))
-        if self.font:
-            screen.blit(self.font.render(jp, True, WHITE), (36, 600))
-        else:
-            label(screen, en, (36, 607), WHITE, 26)
+        self.alert = self.alert or floor == 2
+        self.story.play_cue("arrival", self.muted)
+        self.apply_result(self.story.step_story("field", "arrival", False, False))
 
     def apply_result(self, scene: str) -> None:
         """画面が切り替わった時だけ経過時間と効果音を更新する。"""
         if self.state.scene != scene:
             self.state.scene = scene
             self.elapsed = 0.0
-            sample = self.audio.sfx.get(scene)
-            if sample and not self.muted:
-                sample.play()
             self.story.play_cue(scene, self.muted)
 
     def update(self, f: FrameInput) -> None:
@@ -845,23 +457,10 @@ class Game:
             return
         if f.action == "mute":
             self.muted = not self.muted
-            self.audio.mute(self.muted)
-        if s.scene == "arrival":
-            if self.elapsed >= 1.25 or f.action == "enter":
-                self.apply_result("warning" if not self.alert else "field")
-            return
-        if s.scene == "warning":
-            if self.elapsed < 2:
-                s.enemy, _ = self.ai.step_enemy(self.world, s.enemy, s.pos, False, f.dt)
-            if f.action == "enter":
-                self.alert = True
-                self.apply_result("field")
+            self.story.play_cue("mute", self.muted)
             return
         if s.scene in ("search", "keypad"):
             if f.action == "back":
-                if s.scene == "search" and self.search.bag.view:
-                    self.search.bag.view = ""
-                    return
                 self.apply_result("field")
             elif s.scene == "search":
                 clue = self.search.pick_clue(s.target, f)
@@ -884,9 +483,12 @@ class Game:
             if f.dt:
                 self.player.step(s.pos - old)
         if self.alert and not self.safe_test:
+            was_chasing = s.chasing
             s.enemy, s.chasing = self.ai.step_enemy(
                 self.world, s.enemy, s.pos.copy(), s.hidden, f.dt
             )
+            if was_chasing != s.chasing:
+                self.story.play_cue("chase" if s.chasing else "field", self.muted)
             if self.ai.check_catch(s.enemy, body(s.pos), s.hidden):
                 self.apply_result(self.story.step_story(s.scene, f.action, True, False))
                 return
@@ -911,29 +513,16 @@ class Game:
         """フィールドまたは専用画面と取得状況を描画する。"""
         screen.fill("#0d171e")
         s = self.state
-        track = s.scene
-        if s.scene in ("field", "arrival", "warning"):
-            track = "chase" if s.chasing or s.scene == "warning" else "field"
-        self.audio.switch(track, self.muted)
-        if s.scene == "arrival":
-            screen.blit(background(("storage", "hall", "lab")[self.floor]), (0, 0))
-            self.caption(screen, ("地下倉庫", "1階 玄関", "2階 研究室")[self.floor],
-                         ("B1   Storage", "1F   Entrance", "2F   Laboratory")[self.floor])
-            return
-        if s.scene not in ("field", "warning", "search", "keypad"):
+        if s.scene not in ("field", "search", "keypad"):
             self.story.draw_story(screen, s.scene, self.elapsed)
             return
-        if s.scene in ("field", "warning"):
+        if s.scene == "field":
             self.map.draw_field(screen, self.world, s.pos.copy(), "floor")
-            if self.alert or s.scene == "warning":
+            if self.alert:
                 self.ai.draw_enemy(screen, s.enemy)
             if not s.hidden:
                 self.player.draw(screen, s.pos)
             self.map.draw_field(screen, self.world, s.pos.copy(), "shade")
-            if s.scene == "warning":
-                self.caption(screen, "こうかとんが追ってくる！ 事務室・資料室・地下の数字を集め、1階のXから脱出しよう。Enterで開始",
-                             "Run from Kokaton! Collect clues on 1F, 2F and B1. Escape via X on 1F.   Enter to start")
-                return
             key = near_target(s.pos, self.world)
             hint = "WASD / Arrows   Move       E   Use       R   Restart       Esc   Quit"
             if key in ("U", "D"):
@@ -941,7 +530,7 @@ class Game:
                 if key == "D" and self.floor == 1 and not self.alert:
                     hint = "Locked    /    Visit the laboratory upstairs first"
             elif key == "H":
-                hint = "E   Leave hiding spot" if s.hidden else "E   Hide"
+                hint = "E   Leave" if s.hidden else "E   Hide spot"
             elif key:
                 hint = "E   Exit keypad" if key == "X" else f"E   Inspect clue {int(key) + 1}"
                 if s.chasing:
@@ -1055,7 +644,6 @@ def main() -> None:
     testing = "--self-test" in sys.argv and not {"--test-c", "--test-d"}.intersection(sys.argv)
     if testing:
         os.environ["SDL_VIDEODRIVER"] = "dummy"
-        os.environ["SDL_AUDIODRIVER"] = "dummy"
     pg.display.init()
     pg.font.init()
     screen = pg.display.set_mode(SIZE)
@@ -1119,78 +707,43 @@ def self_test(screen: pg.Surface) -> None:
         assert abs(moved.distance_to(s.pos) - 9) < .001
     walk("X")
     send("use")
-    for key in "047":
-        send(key)
-    assert s.scene == "keypad" and s.typed == ""
+    send("enter")
+    assert s.scene == "keypad"
     send("back")
     walk("H")
-    send("use")
-    assert s.hidden
-    send("use")
-    assert not s.hidden
+    assert near_target(s.pos, g.world) == "H"
+
     def stairs(key: str, floor: int) -> None:
-        """確認画面を経由して階段の接続先まで検証する。"""
+        """上下階のつながりと到着地点を確認する。"""
         walk(key)
         send("use")
-        assert g.floor == floor and s.scene == "arrival"
-        send("enter")
-        if s.scene == "warning":
-            send("enter")
-        assert s.scene == "field"
+        assert g.floor == floor and s.scene == "field"
+        assert body(s.pos).collidelist(g.world.walls) < 0
 
     def collect(key: str) -> None:
-        """空振りと調査成功の双方を確認する。"""
+        """仮ボタンで共通部に調査IDが渡るか確認する。"""
         walk(key)
         send("use")
-        g.update(FrameInput(0, pg.Vector2(), click=(10, 90)))
         assert s.scene == "search"
-        idx = int(key)
-        _, door, item, _ = g.search.OBJECTS[idx]
-        if idx == 1:
-            for xy in ((640, 314), (765, 425), (1210, 88), (620, 385), (246, 421)):
-                g.update(FrameInput(0, pg.Vector2(), click=xy))
-                g.draw(screen)
-            assert not g.search.pressed and g.search.stage == "hands"
-            assert g.search.bag.held == ["letter"]
-            send("delete")
-            assert g.search.bag.view == "letter"
-            send("enter")
-            for hand in (1, 0, 2):
-                xy = pg.Rect(g.search.HANDS[hand]).center
-                g.update(FrameInput(0, pg.Vector2(), click=xy))
-            assert g.search.stage == "solved"
-        if not g.search.opened[idx]:
-            g.update(FrameInput(0, pg.Vector2(), click=pg.Rect(door).center))
-        for _ in range(20):
-            g.update(FrameInput(.05, pg.Vector2()))
-            g.draw(screen)
-        g.update(FrameInput(0, pg.Vector2(), click=pg.Rect(item).center))
-        assert s.scene == "field" and idx in s.found
+        send("enter")
+        assert s.scene == "field" and int(key) in s.found
 
-    walk("D")
-    send("use")
-    assert g.floor == 1 and s.scene == "field"
     collect("0")
     collect("0")
     stairs("U", 2)
-    assert g.alert
     collect("1")
     stairs("D", 1)
     stairs("D", 0)
     collect("2")
-    assert len(s.found) == 3
+    assert s.found == {0, 1, 2}
     stairs("U", 1)
     walk("X")
     send("use")
-    for key in "074":
-        send(key)
-    assert s.scene == "keypad"
-    for key in "047":
-        send(key)
+    send("enter")
     assert s.scene == "clear"
     send("restart")
     assert not g.state.found and g.state.scene == "field" and g.floor == 1
-    print("PASS: movement, collision, hide, clues, lock, clear, restart")
+    print("PASS: movement, stairs, test clues, test exit, restart")
 
 
 if __name__ == "__main__":
