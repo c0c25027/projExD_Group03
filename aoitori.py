@@ -463,9 +463,9 @@ class StartScreen:
 
     def __init__(self) -> None:
         try:
-            source = pg.image.load("fig/A_map/background.webp").convert()
+            source = pg.image.load("fig/A_map/manor_night.webp").convert()
         except (pg.error, OSError):
-            source = background("campusnight")
+            source = self._hillside()
         scale = max(1280 / source.get_width(), 720 / source.get_height())
         full = pg.transform.smoothscale(source, (round(source.get_width() * scale),
                                                   round(source.get_height() * scale)))
@@ -501,6 +501,45 @@ class StartScreen:
             self.music.set_volume(0.44)
         except (OSError, pg.error):
             pass
+
+    @staticmethod
+    def _hillside() -> pg.Surface:
+        """館の手前から谷越しに片柳研究所棟を望む架空の夜景。"""
+        sky = pg.Surface(SIZE)
+        for y in range(720):
+            haze = max(0, 1 - abs(y - 402) / 404)
+            shade = round(9 + 53 * haze)
+            pg.draw.line(sky, (shade, shade + 6, shade + 12), (0, y), (1280, y))
+        rng = random.Random(27)
+        for layer in range(3):
+            ridge = [(x, round(315 + layer * 42 + 37 * math.sin(x / 89 + layer)
+                               + rng.uniform(-5, 5))) for x in range(0, 840, 5)]
+            tone = 42 - layer * 7
+            pg.draw.polygon(sky, (tone, tone + 6, tone + 11), ridge + [(840, 720), (0, 720)])
+        # 塔のガラス屋根、連続窓、左右の低層棟。手前の樹林で基部を隠す。
+        pg.draw.rect(sky, "#19232d", (386, 368, 216, 38))
+        pg.draw.rect(sky, "#151d25", (472, 292, 44, 114))
+        pg.draw.polygon(sky, "#212f39", [(476, 292), (494, 277), (512, 292)])
+        pg.draw.lines(sky, "#657781", False, [(476, 292), (494, 277), (512, 292)])
+        for x in range(480, 511, 6):
+            pg.draw.line(sky, "#33434c", (494, 278), (x, 292))
+            pg.draw.line(sky, "#26313a", (x, 297), (x, 368))
+        for x in range(390, 600, 7):
+            for y in range(302 if 472 < x < 516 else 374, 393, 9):
+                if rng.random() < .14:
+                    pg.draw.rect(sky, "#98a49f", (x, y, 3, 2))
+        pg.draw.ellipse(sky, "#627982", (488, 367, 12, 26))
+        for x in range(720):
+            top = round(404 - abs(x - 490) * .31 - rng.uniform(0, 18))
+            pg.draw.line(sky, "#0c1219", (x, top), (x, 720))
+        # 保持した縦横比で館を右へ寄せ、境目だけを霧に溶かす。
+        house = background("outside").convert_alpha()
+        for x in range(460):
+            alpha = max(0, round(255 * (x - 320) / 140))
+            house.fill((255, 255, 255, alpha), (x, 0, 1, 720),
+                       special_flags=pg.BLEND_RGBA_MULT)
+        sky.blit(house, (205, 0))
+        return sky
 
     def _night(self, screen: pg.Surface, ms: int) -> None:
         """夜景のズーム、風雨、霧と雷をタイトル文字の奥に描く。"""
