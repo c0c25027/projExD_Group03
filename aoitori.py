@@ -1,4 +1,4 @@
-"""青鳥（Group03）第5回共通ベース。起動は python aoitori.py。"""
+"""青鳥 UX3（Group03）第5回共通ベース。起動は python aoitori.py。"""
 import os
 import random
 import sys
@@ -12,6 +12,7 @@ os.chdir(os.path.dirname(os.path.abspath(__file__)))
 SIZE = (1280, 720)
 TILE = 40
 SPEED = 180
+CLUE_DIGITS = {0: (0,), 1: (1, 2)}
 WHITE = "#e2e8e6"
 MINT = "#96e7d2"
 GOLD = "#edc68c"
@@ -33,7 +34,7 @@ class MapData:
 
 
 def base_map(rows: tuple[str, ...]) -> MapData:
-    """0～2は調査点。Hは隠れ場所、Xは出口、Gは敵の初期位置。"""
+    """0・1は調査点。Hは隠れ場所、Xは出口、Gは敵の初期位置。"""
     cells = [(symbol, cell(x, y)) for y, row in enumerate(rows)
              for x, symbol in enumerate(row)]
     marks = {s: r for s, r in cells if s in "012HXUDSG"}
@@ -222,82 +223,100 @@ class PlayerSprite:
 # 担当A　橘田（マップ・視界）
 # ===== A : CampusMap ==========================================
 class CampusMap:
-    """謎の館。0は地下、1は玄関、2は資料室と研究室。"""
+    """１階と地下で背景と当たり判定を一緒に切り替える。"""
 
+    # １階は左に書斎、地下は右に和室。各室に出入口を２つ設ける。G は敵、S は開始地点。
     FLOORS = {
-        0: (
-            "################################",
-            "#.........#..........#.........#",
-            "#.H.......#..........#.........#",
-            "#..2......#..........#...===...#",
-            "#..............................#",
-            "#.....===....===...............#",
-            "#.........#..........#.........#",
-            "####..#########..#########..####",
-            "#.........#..........#.........#",
-            "#....===..#..........#......U..#",
-            "#.................===..........#",
-            "#.......................G......#",
-            "#.........#...S......#....===..#",
-            "#.........#..........#.........#",
-            "################################",
-        ),
         1: (
             "################################",
-            "#.........#..........#.........#",
-            "#.H..0....#.....U....#.........#",
-            "#.........#..........#...===...#",
+            "#..........#...D...............#",
+            "#..........#...................#",
             "#..............................#",
-            "#.....===....===...............#",
-            "#.........#..........#.........#",
-            "####..#########..#########..####",
-            "#.........#..........#.........#",
-            "#....===..#..........#......D..#",
-            "#.................===..........#",
-            "#.......................G......#",
-            "#.........#...S......#....===..#",
-            "#.........#....X.....#.........#",
+            "#..............................#",
+            "#..........#.....####..###.....#",
+            "#....0.....#...................#",
+            "#..........#................G..#",
+            "#..............................#",
+            "#................####..###.....#",
+            "#..........####.###............#",
+            "#..........#...................#",
+            "#..........#...S...............#",
+            "#..........#...X...............#",
             "################################",
         ),
-        2: (
+        0: (
             "################################",
-            "#.........#..........#.........#",
-            "#.H.......#.....D....#.........#",
-            "#.........#..........#...===...#",
+            "#..............U....#..........#",
+            "#..............S....#..........#",
             "#..............................#",
-            "#.....===....===...............#",
-            "#.........#..........#.........#",
-            "####..#########..#########..####",
-            "#.........#..........#.........#",
-            "#....===..#..........#.........#",
-            "#.................===..........#",
-            "#...1...................G......#",
-            "#.........#...S......#....===..#",
-            "#.........#..........#.........#",
+            "#..............................#",
+            "#....####..####.....#..........#",
+            "#...................#......1...#",
+            "#......G............#..........#",
+            "#...................#..........#",
+            "#....####..####................#",
+            "#..............................#",
+            "#...................#..........#",
+            "#...................#..........#",
+            "#...................#..........#",
             "################################",
         ),
     }
 
+    def __init__(self) -> None:
+        self.beam = pg.image.load("fig/A_map/beam.png").convert()
+        self.mask = pg.Surface(SIZE)
+        self.font = japanese_font(20)
+
     def build_map(self, floor: int = 1) -> MapData:
-        """調査地点と地形を同じデータで管理する。"""
+        """階段を使った時だけ背景を読み込む。"""
         self.floor = floor
+        self.base = pg.image.load(f"fig/A_map/route{floor}.png").convert()
         return base_map(self.FLOORS[floor])
 
     def draw_field(self, screen: pg.Surface, world: MapData,
                    pos: pg.Vector2, layer: str) -> None:
-        """担当クラスから独立して試せる基本地図。"""
-        if layer != "floor":
-            return
-        for y, row in enumerate(world.rows):
-            for x, ch in enumerate(row):
-                rect = cell(x, y)
-                screen.fill({"#": "#18151a", "=": "#845d42"}.get(ch, "#413c40"), rect)
-                if ch in world.points:
-                    draw_marker(screen, ch, rect)
-
-    def toggle_hide(self, key: str, pressed: bool, hidden: bool) -> bool:
-        """Aの隠密機能を接続するまで状態を変更しない。"""
-        return hidden
+        """玄関・回廊・調査室を切り替え、階段への道を案内する。"""
+        if layer == "floor":
+            screen.blit(self.base, (0, 60))
+        elif layer == "shade":
+            self.mask.fill((137, 151, 176))
+            self.mask.blit(self.beam, self.beam.get_rect(center=body(pos).center),
+                           special_flags=pg.BLEND_RGB_ADD)
+            area = pg.Rect(0, 60, 1280, 600)
+            screen.blit(self.mask, area, area, special_flags=pg.BLEND_RGB_MULT)
+            # 判定座標と追跡経路は固定し、人物を描いた後に現在地だけを切り出す。
+            x, y = int(pos.x // TILE), int((pos.y - 60) // TILE)
+            dark = "#060a10"
+            if self.floor == 1 and x < 11:
+                view = pg.Rect(0, 60, 12 * TILE, 600)
+                guide = "書斎　｜　右の扉から廊下へ"
+            elif self.floor == 0 and x > 20:
+                view = pg.Rect(20 * TILE, 60, 12 * TILE, 600)
+                guide = "和室　｜　左の襖から廊下へ"
+            elif self.floor == 1 and x < 19 and y >= 11:
+                view = pg.Rect(11 * TILE, 460, 8 * TILE, 5 * TILE)
+                guide = "玄関　｜　↑ 赤い絨毯の先に地下階段"
+            else:
+                left = 11 if self.floor else 0
+                view = pg.Rect(left * TILE, 60, 21 * TILE, 600)
+                guide = "← 書斎　　↑ 地下階段　　↓ 玄関" if self.floor else "↑ １階へ　　和室 →"
+                if self.floor == 1:
+                    # 廊下から玄関の中が見えないようにする。
+                    screen.fill(dark, (12 * TILE, 500, 7 * TILE, 120))
+            picture = screen.subsurface(view).copy()
+            if view.height < 600:
+                picture = pg.transform.scale(picture, (480, 300))
+            screen.fill(dark, area)
+            screen.blit(picture, picture.get_rect(center=area.center))
+            if self.font:
+                text = self.font.render(guide, True, MINT)
+                screen.blit(text, text.get_rect(midright=(1250, 686)))
+            key = near_target(pos, world)
+            hints = {"D": "地下へ降りる", "U": "１階に戻る", "X": "玄関の鍵",
+                     "0": "書斎を調べる", "1": "和室を調べる"}
+            if key and self.font:
+                screen.blit(self.font.render("E   " + hints[key], True, MINT), (530, 674))
 
 
 # 担当B　竹内（こうかとんの移動・追跡）
@@ -370,7 +389,7 @@ class ExitLock:
     def draw_keypad(self, screen: pg.Surface, typed: str, ready: bool) -> None:
         """出口の入力状況と再入力の案内を表示する。"""
         label(screen, "EXIT   /   CONNECTION TEST", (420, 280), MINT, 34)
-        text = "Enter   Test clear" if ready else "Collect 3 clues first"
+        text = "Enter   Test clear" if ready else "Find both clues first"
         label(screen, text, (460, 350))
         label(screen, "Esc   Back", (460, 400))
 
@@ -488,7 +507,7 @@ class Game:
         s.pos = pg.Vector2(self.world.points[stair].center) + (0, TILE)
         s.enemy = self.world.enemy_spawn
         s.hidden = s.chasing = False
-        self.alert = self.alert or floor == 2
+        self.alert = self.alert or floor == 0
         self.story.play_cue("arrival", self.muted)
         destination = self.story.step_story("field", "arrival", False, False)
         events = [f"travel_{previous}_{floor}", f"floor_{floor}"]
@@ -527,11 +546,12 @@ class Game:
                 self.apply_result("field")
             elif s.scene == "search":
                 clue = self.search.pick_clue(s.target, f)
-                if clue is not None:
+                if clue in CLUE_DIGITS:
                     if clue in s.found:
                         self.apply_result("field")
                     else:
-                        s.found.add(clue)
+                        # 調査0で先頭、調査1で残り2桁を開示。Dの桁管理を維持する。
+                        s.found.update(CLUE_DIGITS[clue])
                         extra = ("all_clues",) if len(s.found) == 3 else ()
                         self.transition(f"clue_{clue}", "field", *extra)
             else:
@@ -551,6 +571,9 @@ class Game:
             s.pos = move_player(s.pos, f, self.world)
             if f.dt:
                 self.player.step(s.pos - old)
+        # 玄関の敷居を越えたら、地下へ行く前でも追跡を開始できる。
+        if self.floor == 1 and s.pos.y < cell(15, 10).bottom:
+            self.alert = True
         if self.alert and not self.safe_test:
             was_chasing = s.chasing
             s.enemy, s.chasing = self.ai.step_enemy(
@@ -581,14 +604,7 @@ class Game:
         if f.action != "use" or not key:
             return
         if key in ("U", "D") and not s.hidden:
-            if key == "D" and self.floor == 1 and not self.alert:
-                return
             self.travel(self.floor + (1 if key == "U" else -1))
-        elif key == "H":
-            was_hidden = s.hidden
-            s.hidden = self.map.toggle_hide(key, True, s.hidden)
-            if s.hidden != was_hidden:
-                self.transition("hide" if s.hidden else "leave_hide", "field")
         elif not s.chasing and not s.hidden:
             s.target = key
             if key == "X":
@@ -618,10 +634,6 @@ class Game:
             hint = "WASD / Arrows   Move       E   Use       R   Restart       Esc   Quit"
             if key in ("U", "D"):
                 hint = "E   Upstairs" if key == "U" else "E   Downstairs"
-                if key == "D" and self.floor == 1 and not self.alert:
-                    hint = "Locked    /    Visit the laboratory upstairs first"
-            elif key == "H":
-                hint = "E   Leave" if s.hidden else "E   Hide spot"
             elif key:
                 hint = "E   Exit keypad" if key == "X" else f"E   Inspect clue {int(key) + 1}"
                 if s.chasing:
@@ -632,7 +644,7 @@ class Game:
         else:
             self.lock.draw_keypad(screen, s.typed, len(s.found) == 3)
         label(screen, "AOITORI    /    GROUP 03", (40, 22), WHITE, 25)
-        label(screen, ("B1", "1F", "2F")[self.floor] + "    UP / DN   Stairs    H   Hide    X   Exit", (460, 22), "#a3b4b9", 23)
+        label(screen, ("B1", "1F")[self.floor] + "    E   Interact     /     Stairs ahead", (460, 22), "#a3b4b9", 23)
         if s.scene != "search":
             self.lock.draw_code(screen, s.code, frozenset(s.found))
 
@@ -673,7 +685,7 @@ def preview_c(screen: pg.Surface) -> None:
         if frames is None:
             return
         for f in frames:
-            if f.action in ("1", "2", "3"):
+            if f.action in ("1", "2"):
                 key = str(int(f.action) - 1)
             elif f.action == "t":
                 chasing = not chasing
@@ -685,14 +697,14 @@ def preview_c(screen: pg.Surface) -> None:
                 chasing = hidden = False
             elif search.open_search(key, chasing, hidden):
                 clue = search.pick_clue(key, f)
-                if clue is not None:
-                    found.add(clue)
+                if clue in CLUE_DIGITS:
+                    found.update(CLUE_DIGITS[clue])
         screen.fill("#0d171e")
         if search.open_search(key, chasing, hidden):
             search.draw_search(screen, key, int(key) in found)
         else:
             label(screen, "Search blocked", (540, 330), GOLD)
-        label(screen, f"C   /   1-3 Room    T Chase: {chasing}    H Hidden: {hidden}    R Reset    Esc Quit",
+        label(screen, f"C   /   1-2 Room    T Chase: {chasing}    H Hidden: {hidden}    R Reset    Esc Quit",
               (30, 22))
         label(screen, f"Found: {sorted(found)}", (998, 680), MINT)
         pg.display.flip()
@@ -703,7 +715,7 @@ def preview_d(screen: pg.Surface) -> None:
     lock = ExitLock()
     clock = pg.time.Clock()
     code, typed, ok = "047", "", False
-    samples = {"empty": frozenset(), "partial": frozenset({0, 2}),
+    samples = {"empty": frozenset(), "partial": frozenset({0}),
                "all": frozenset({0, 1, 2})}
     found = samples["all"]
     while True:
@@ -761,7 +773,7 @@ def main() -> None:
 
 
 def self_test(screen: pg.Surface) -> None:
-    """3階層を実際の移動処理で歩き、取得・入力・再開まで検証する。"""
+    """2階層を実際の移動処理で歩き、取得・入力・再開まで検証する。"""
     g = Game()
     s = g.state
 
@@ -801,8 +813,7 @@ def self_test(screen: pg.Surface) -> None:
     send("enter")
     assert s.scene == "keypad"
     send("back")
-    walk("H")
-    assert near_target(s.pos, g.world) == "H"
+    assert "H" not in g.world.points
 
     def stairs(key: str, floor: int) -> None:
         """上下階のつながりと到着地点を確認する。"""
@@ -821,13 +832,12 @@ def self_test(screen: pg.Surface) -> None:
 
     collect("0")
     collect("0")
-    stairs("U", 2)
-    collect("1")
-    stairs("D", 1)
+    assert s.found == {0}
     stairs("D", 0)
-    collect("2")
-    assert s.found == {0, 1, 2}
+    collect("1")
     stairs("U", 1)
+    assert "U" not in g.world.points
+    assert s.found == {0, 1, 2}
     walk("X")
     send("use")
     send("enter")
@@ -835,17 +845,17 @@ def self_test(screen: pg.Surface) -> None:
     send("restart")
     assert not g.state.found and g.state.scene == "field" and g.floor == 1
     # テスト用インスタンスだけにダミーの長さを設定。映像素材は不要。
-    g.story.CUTSCENES = {"floor_2": 1.0, "first_encounter": 2.0, "ending": 1.0,
-                         "travel_2_1": 1.0, "intro": 1.0, "manor_entry": 1.0}
-    g.story.REPEAT = frozenset({"travel_2_1"})
+    g.story.CUTSCENES = {"floor_0": 1.0, "first_encounter": 2.0, "ending": 1.0,
+                         "travel_0_1": 1.0, "intro": 1.0, "manor_entry": 1.0}
+    g.story.REPEAT = frozenset({"travel_0_1"})
     g.seen_events.clear()
     g.transition("intro", "field", "manor_entry")
     assert g.state.scene == "movie/intro"
     send("enter")
     assert g.state.scene == "movie/manor_entry"
     send("enter")
-    g.travel(2)
-    assert g.state.scene == "movie/floor_2"
+    g.travel(0)
+    assert g.state.scene == "movie/floor_0"
     send("enter")
     assert g.state.scene == "movie/first_encounter"
     before = g.state.pos.copy(), g.state.enemy
@@ -855,9 +865,9 @@ def self_test(screen: pg.Surface) -> None:
     assert g.state.scene == "field"
     for _ in range(2):
         g.travel(1)
-        assert g.state.scene == "movie/travel_2_1"
+        assert g.state.scene == "movie/travel_0_1"
         send("enter")
-        g.travel(2)
+        g.travel(0)
         assert g.state.scene == "field"
     g.story.CUTSCENES["test_zone"] = 1.0
     g.story.REPEAT = frozenset({"test_zone"})
